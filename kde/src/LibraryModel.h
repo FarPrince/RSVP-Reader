@@ -1,0 +1,51 @@
+#pragma once
+
+#include <QAbstractListModel>
+#include <QList>
+#include <QSqlDatabase>
+#include <QString>
+
+#include "ReadingSession.h"
+
+/**
+ * Reading history/library, backed by a SQLite database via QtSql and exposed
+ * as a QAbstractListModel for QML's ListView.
+ */
+class LibraryModel : public QAbstractListModel
+{
+    Q_OBJECT
+public:
+    enum Roles {
+        IdRole = Qt::UserRole + 1,
+        TitleRole,
+        SourceUrlRole,
+        TextRole,
+        WordCountRole,
+        LastChunkIndexRole,
+    };
+    Q_ENUM(Roles)
+
+    /** `databasePath` may be a filesystem path or ":memory:" (used by tests). A
+     *  unique `connectionName` is required because QSqlDatabase connections are
+     *  process-global and multiple LibraryModel instances (e.g. across tests)
+     *  must not collide. */
+    explicit LibraryModel(const QString &databasePath, const QString &connectionName, QObject *parent = nullptr);
+    ~LibraryModel() override;
+
+    int rowCount(const QModelIndex &parent = QModelIndex()) const override;
+    QVariant data(const QModelIndex &index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+
+    Q_INVOKABLE qint64 addSession(const QString &title, const QString &text, const QString &sourceUrl = QString());
+    Q_INVOKABLE void updateProgress(qint64 id, int chunkIndex);
+    Q_INVOKABLE void removeAt(int row);
+    ReadingSession sessionAt(int row) const;
+
+private:
+    void ensureSchema();
+    void reload();
+
+    QSqlDatabase m_db;
+    QString m_connectionName;
+    QList<ReadingSession> m_sessions;
+};

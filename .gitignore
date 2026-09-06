@@ -1,0 +1,14 @@
+# Android / Gradle
+android/**/build/
+android/.gradle/
+android/**/.gradle/
+android/local.properties
+android/.kotlin/
+*.iml
+.idea/
+
+# KDE / CMake
+kde/build/
+
+# OS cruft
+.DS_Store

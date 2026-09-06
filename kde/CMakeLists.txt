@@ -1,0 +1,109 @@
+cmake_minimum_required(VERSION 3.16)
+project(rsvpreader VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
+set(CMAKE_AUTOUIC ON)
+
+include(GNUInstallDirs)
+
+# BUILD_QML_UI=OFF builds only the plain-Qt6 core library and its QtTest suite.
+# This is the mode used to build/test this project without Fedora's KDE Frameworks 6
+# packages installed (see README.md) -- the Kirigami/QML desktop shell needs KF6.
+option(BUILD_QML_UI "Build the Kirigami/QML desktop UI (requires KDE Frameworks 6)" ON)
+option(BUILD_TESTING_RSVP "Build the QtTest unit test suite for the core library" ON)
+
+find_package(Qt6 6.4 REQUIRED COMPONENTS Core Network Sql DBus)
+
+# ---------------------------------------------------------------------------
+# rsvpcore: RSVP engine, settings, library persistence, article extraction.
+# Depends only on Qt6 Core/Network/Sql/DBus, so it builds anywhere Qt6 does.
+# ---------------------------------------------------------------------------
+add_library(rsvpcore STATIC
+    src/RsvpChunk.h
+    src/RsvpSettings.h
+    src/RsvpTokenizer.h
+    src/RsvpTokenizer.cpp
+    src/RsvpEngine.h
+    src/RsvpEngine.cpp
+    src/ArticleExtractor.h
+    src/ArticleExtractor.cpp
+    src/ArticleFetcher.h
+    src/ArticleFetcher.cpp
+    src/SettingsStore.h
+    src/SettingsStore.cpp
+    src/ReadingSession.h
+    src/LibraryModel.h
+    src/LibraryModel.cpp
+    src/SingleInstanceGuard.h
+    src/SingleInstanceGuard.cpp
+    src/NotificationHelper.h
+    src/NotificationHelper.cpp
+)
+target_include_directories(rsvpcore PUBLIC src)
+target_link_libraries(rsvpcore PUBLIC Qt6::Core Qt6::Network Qt6::Sql Qt6::DBus)
+
+# ---------------------------------------------------------------------------
+# Kirigami/QML desktop shell -- needs KDE Frameworks 6, see README.md for the
+# Fedora `dnf install` list. Not buildable in every environment (e.g. this
+# repo's own sandbox verification only ever exercises BUILD_QML_UI=OFF).
+# ---------------------------------------------------------------------------
+if(BUILD_QML_UI)
+    find_package(Qt6 REQUIRED COMPONENTS Widgets Qml Quick)
+    find_package(KF6 REQUIRED COMPONENTS Kirigami)
+
+    add_library(rsvptray STATIC src/TrayIcon.h src/TrayIcon.cpp)
+    target_link_libraries(rsvptray PUBLIC Qt6::Widgets rsvpcore)
+
+    qt_add_executable(rsvp-reader src/main.cpp)
+    target_link_libraries(rsvp-reader PRIVATE
+        rsvpcore
+        rsvptray
+        Qt6::Widgets
+        Qt6::Qml
+        Qt6::Quick
+        KF6::Kirigami
+    )
+
+    qt_add_qml_module(rsvp-reader
+        URI io.github.farprince.rsvpreader
+        VERSION 1.0
+        QML_FILES
+            qml/Main.qml
+            qml/ReaderPage.qml
+            qml/LibraryPage.qml
+            qml/SettingsPage.qml
+            qml/WordDisplay.qml
+    )
+
+    install(TARGETS rsvp-reader DESTINATION ${CMAKE_INSTALL_BINDIR})
+    install(FILES packaging/io.github.farprince.rsvpreader.desktop
+            DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+    install(FILES packaging/io.github.farprince.rsvpreader.appdata.xml
+            DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
+    install(FILES packaging/io.github.farprince.rsvpreader.svg
+            DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+endif()
+
+# ---------------------------------------------------------------------------
+# QtTest suite for rsvpcore. Uses QTEST_GUILESS_MAIN so it runs headlessly
+# (no X11/Wayland display needed), which is what makes it runnable in CI/
+# sandboxed containers.
+# ---------------------------------------------------------------------------
+if(BUILD_TESTING_RSVP)
+    enable_testing()
+    find_package(Qt6 REQUIRED COMPONENTS Test)
+
+    foreach(test_name IN ITEMS
+        RsvpTokenizerTest
+        RsvpEngineTest
+        ArticleExtractorTest
+        LibraryModelTest
+    )
+        add_executable(${test_name} tests/${test_name}.cpp)
+        target_link_libraries(${test_name} PRIVATE rsvpcore Qt6::Test)
+        add_test(NAME ${test_name} COMMAND ${test_name})
+    endforeach()
+endif()

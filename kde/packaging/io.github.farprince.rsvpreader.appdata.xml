@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.farprince.rsvpreader</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>RSVP Reader</name>
+  <summary>Read text and articles fast with RSVP</summary>
+  <description>
+    <p>
+      RSVP Reader flashes text one chunk at a time at a speed you control, so
+      you don't need to move your eyes across the page (Rapid Serial Visual
+      Presentation). Paste text, drop a link on the window, or open a .txt
+      file from your file manager, then tune words-per-minute, chunk size,
+      font, and pause behavior to taste.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.farprince.rsvpreader.desktop</launchable>
+  <url type="homepage">https://github.com/FarPrince/RSVP-Reader</url>
+  <provides>
+    <binary>rsvp-reader</binary>
+  </provides>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="0.1.0" date="2026-09-06">
+      <description>
+        <p>Initial release: RSVP playback, speed/appearance settings, reading library, and desktop integration.</p>
+      </description>
+    </release>
+  </releases>
+</component>

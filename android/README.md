@@ -1,0 +1,85 @@
+# RSVP Reader — Android
+
+An RSVP (speed-reading) app in Kotlin + Jetpack Compose, styled with
+**Material 3 Expressive**, integrated with the Android sharesheet.
+
+## Features
+
+- Adjustable words-per-minute, words-per-flash (chunk size), and pause
+  behavior (sentence-end, comma, paragraph, long-word).
+- ORP (Optimal Recognition Point) pivot-letter highlighting.
+- Font family/size and light/dark/system theme, with Material You dynamic
+  color on Android 12+.
+- A reading library/history (Room), with resume-from-where-you-left-off.
+- Heuristic article extraction when the shared content is a URL (strips
+  nav/ads, guesses the main body text — not a full Readability port).
+- **Sharesheet integration**: share a link or selected text from any app
+  (browser, etc.) into RSVP Reader via `ACTION_SEND`, or select text
+  anywhere and pick "RSVP Reader" from the text-selection toolbar
+  (`ACTION_PROCESS_TEXT`).
+
+## Project layout
+
+```
+android/
+  settings.gradle.kts     includeBuild("engine"), include(":app")
+  engine/                 plain Kotlin/JVM module: the RSVP engine, tokenizer,
+                           article extraction, settings/session models.
+                           No Android dependency at all.
+  app/                    the actual Android app: Compose UI, Room, DataStore,
+                           the manifest with the sharesheet/process-text
+                           intent filters, depends on `engine`.
+```
+
+`engine` is a separate composite Gradle build specifically so it (and only
+it) can be built and unit tested without the Android Gradle Plugin or any
+AndroidX artifact — see **Verification status** below for why that split
+exists.
+
+## Building
+
+```
+cd android
+./gradlew assembleDebug     # or: gradle assembleDebug
+```
+
+Requires the Android SDK (compileSdk 36) and network access to Google's
+Maven repository (`dl.google.com` / `maven.google.com`) for the Android
+Gradle Plugin and AndroidX artifacts.
+
+Dependency versions (`app/build.gradle.kts`, `build.gradle.kts`) were picked
+as reasonably current at the time of writing but **not** resolved/verified
+against Google's Maven from this environment (see below) — if a version
+fails to resolve, bump it to the current stable release from
+[developer.android.com](https://developer.android.com/jetpack/androidx/versions)
+for the library in question. In particular, `androidx.compose.material3`
+is pinned above the Compose BOM specifically to get **Material 3
+Expressive** (`MaterialExpressiveTheme`); check for a newer `material3`
+release before shipping.
+
+## Verification status
+
+**The `engine` module is fully built and unit tested in this repo's own
+tooling** — it's a plain Kotlin/JVM Gradle project (Kotlin, kotlinx-coroutines,
+Jsoup, OkHttp, JUnit 5, all resolved from Maven Central + the Gradle Plugin
+Portal) with no Android dependency:
+
+```
+cd android/engine
+gradle test     # 26 assertions across 3 test classes, all passing
+```
+
+**The `:app` module (the actual Android app — Compose UI, Room, DataStore,
+the manifest) has not been compiled in this environment.** Android's own
+Maven repository (`dl.google.com`/`maven.google.com`), which the Android
+Gradle Plugin and every AndroidX/Compose artifact are hosted on, was
+unreachable through this sandbox's network policy (`CONNECT` to
+`dl.google.com:443` was rejected with a policy 403) — plain Maven Central
+and the Gradle Plugin Portal were reachable, which is what let `engine` get
+real build+test coverage, but there was no way to fetch `com.android.tools.build:gradle`
+or any `androidx.*`/`androidx.compose.*` package to actually compile `:app`.
+The Kotlin in `:app` was written carefully and reviewed manually, and it
+consumes the already-tested `engine` module for all the non-trivial logic
+(tokenizing, timing, ORP, article extraction), but **build it yourself
+(`./gradlew assembleDebug`) before relying on it** — that first real
+compile is the one thing this repo's own tooling couldn't do.

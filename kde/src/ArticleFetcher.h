@@ -1,0 +1,26 @@
+#pragma once
+
+#include <QNetworkAccessManager>
+#include <QObject>
+#include <QUrl>
+
+/**
+ * Fetches a URL and runs the response through ArticleExtractor. Thin by
+ * design. Emits plain QStrings (rather than the ExtractedArticle struct
+ * directly) so the result is trivially usable from QML.
+ */
+class ArticleFetcher : public QObject
+{
+    Q_OBJECT
+public:
+    explicit ArticleFetcher(QObject *parent = nullptr);
+
+    Q_INVOKABLE void fetch(const QUrl &url);
+
+signals:
+    void succeeded(const QString &title, const QString &text, const QUrl &sourceUrl);
+    void failed(const QString &errorMessage);
+
+private:
+    QNetworkAccessManager m_manager;
+};

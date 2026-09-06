@@ -1,0 +1,198 @@
+package io.github.farprince.rsvpreader.ui
+
+import android.app.Application
+import android.util.Patterns
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import io.github.farprince.rsvpreader.RsvpReaderApp
+import io.github.farprince.rsvpreader.engine.ReadingSession
+import io.github.farprince.rsvpreader.engine.RsvpChunk
+import io.github.farprince.rsvpreader.engine.RsvpEngine
+import io.github.farprince.rsvpreader.engine.RsvpSettings
+import io.github.farprince.rsvpreader.engine.RsvpTokenizer
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+data class ReaderUiState(
+    val title: String = "",
+    val chunk: RsvpChunk? = null,
+    val isPlaying: Boolean = false,
+    val progress: Float = 0f,
+    val isFinished: Boolean = false,
+    val remainingMillis: Long = 0L,
+    val isLoading: Boolean = false,
+    val loadError: String? = null,
+)
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val app: RsvpReaderApp get() = getApplication()
+    private val settingsRepository get() = app.settingsRepository
+    private val libraryRepository get() = app.libraryRepository
+    private val articleFetcher get() = app.articleFetcher
+
+    val settings: StateFlow<RsvpSettings> = settingsRepository.settingsFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, RsvpSettings())
+
+    val library: StateFlow<List<ReadingSession>> = libraryRepository.sessions
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val engine = RsvpEngine()
+    private var tickerJob: Job? = null
+    private var activeSession: ReadingSession? = null
+
+    private val _uiState = MutableStateFlow(ReaderUiState())
+    val uiState: StateFlow<ReaderUiState> = _uiState
+
+    private val _navigateToReader = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val navigateToReader = _navigateToReader.asSharedFlow()
+
+    /** Entry point for share-sheet text/URLs, PROCESS_TEXT selections, and manual paste. */
+    fun ingestSharedText(rawText: String) {
+        val trimmed = rawText.trim()
+        if (trimmed.isEmpty()) return
+        if (Patterns.WEB_URL.matcher(trimmed).matches()) {
+            loadFromUrl(trimmed)
+        } else {
+            loadText(title = "Shared text", text = trimmed)
+        }
+    }
+
+    fun loadFromUrl(url: String) {
+        _uiState.value = _uiState.value.copy(isLoading = true, loadError = null)
+        viewModelScope.launch {
+            val article = runCatching { articleFetcher.fetch(url) }
+            article.onSuccess {
+                loadText(title = it.title.ifBlank { url }, text = it.text, sourceUrl = url)
+            }.onFailure {
+                _uiState.value = _uiState.value.copy(isLoading = false, loadError = it.message ?: "Failed to fetch article")
+            }
+        }
+    }
+
+    fun loadText(title: String, text: String, sourceUrl: String? = null) {
+        pause()
+        val session = ReadingSession(
+            title = title,
+            sourceUrl = sourceUrl,
+            text = text,
+            createdAtEpochMillis = System.currentTimeMillis(),
+        )
+        activeSession = session
+        val chunks = RsvpTokenizer.tokenize(session.text, settings.value)
+        engine.updateChunks(chunks, preservePosition = false)
+        _uiState.value = ReaderUiState(title = session.title, isLoading = false)
+        publishState()
+        viewModelScope.launch {
+            val id = libraryRepository.save(session)
+            activeSession = session.copy(id = id)
+        }
+        _navigateToReader.tryEmit(Unit)
+    }
+
+    fun openSession(session: ReadingSession) {
+        pause()
+        activeSession = session
+        val chunks = RsvpTokenizer.tokenize(session.text, settings.value)
+        engine.updateChunks(chunks, preservePosition = false)
+        engine.seekTo(session.lastChunkIndex)
+        _uiState.value = ReaderUiState(title = session.title)
+        publishState()
+        _navigateToReader.tryEmit(Unit)
+    }
+
+    fun deleteSession(session: ReadingSession) {
+        viewModelScope.launch { libraryRepository.delete(session) }
+    }
+
+    fun play() {
+        engine.play()
+        publishState()
+        scheduleTick()
+    }
+
+    fun pause() {
+        engine.pause()
+        tickerJob?.cancel()
+        publishState()
+    }
+
+    fun togglePlayPause() {
+        if (engine.isPlaying) pause() else play()
+    }
+
+    fun restart() {
+        engine.restart()
+        tickerJob?.cancel()
+        publishState()
+    }
+
+    fun stepForward() {
+        pause()
+        engine.stepForward()
+        publishState()
+        persistProgress()
+    }
+
+    fun stepBackward() {
+        pause()
+        engine.stepBackward()
+        publishState()
+        persistProgress()
+    }
+
+    fun seekTo(index: Int) {
+        pause()
+        engine.seekTo(index)
+        publishState()
+        persistProgress()
+    }
+
+    /** Applies a settings change and re-tokenizes the active text at the same read-through position. */
+    fun updateSettings(transform: (RsvpSettings) -> RsvpSettings) {
+        viewModelScope.launch {
+            val updated = transform(settings.value)
+            settingsRepository.save(updated)
+            val session = activeSession ?: return@launch
+            val chunks = RsvpTokenizer.tokenize(session.text, updated)
+            engine.updateChunks(chunks, preservePosition = true)
+            publishState()
+        }
+    }
+
+    private fun scheduleTick() {
+        tickerJob?.cancel()
+        val chunk = engine.currentChunk ?: return
+        tickerJob = viewModelScope.launch {
+            delay(chunk.delayMillis)
+            engine.advance()
+            publishState()
+            persistProgress()
+            if (engine.isPlaying) scheduleTick()
+        }
+    }
+
+    private fun persistProgress() {
+        val session = activeSession ?: return
+        if (session.id == 0L) return
+        viewModelScope.launch { libraryRepository.updateProgress(session.id, engine.currentIndex) }
+    }
+
+    private fun publishState() {
+        _uiState.value = _uiState.value.copy(
+            chunk = engine.currentChunk,
+            isPlaying = engine.isPlaying,
+            progress = engine.progress,
+            isFinished = engine.isFinished,
+            remainingMillis = engine.remainingMillis(),
+            isLoading = false,
+        )
+    }
+}

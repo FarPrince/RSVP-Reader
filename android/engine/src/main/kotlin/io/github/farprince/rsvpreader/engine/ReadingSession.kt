@@ -1,0 +1,17 @@
+package io.github.farprince.rsvpreader.engine
+
+/**
+ * A saved (or in-progress) piece of text in the reading library/history.
+ * Platform layers persist this (Room on Android, SQLite via QtSql on KDE).
+ */
+data class ReadingSession(
+    val id: Long = 0,
+    val title: String,
+    val sourceUrl: String? = null,
+    val text: String,
+    val createdAtEpochMillis: Long,
+    val lastChunkIndex: Int = 0,
+) {
+    val wordCount: Int
+        get() = text.trim().let { if (it.isEmpty()) 0 else it.split(Regex("\\s+")).size }
+}

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=RSVP Reader
+GenericName=Speed Reader
+Comment=Read text and articles fast with RSVP (Rapid Serial Visual Presentation)
+Exec=rsvp-reader %U
+Icon=io.github.farprince.rsvpreader
+Terminal=false
+Categories=Utility;TextTools;
+MimeType=text/plain;
+Keywords=rsvp;speed reading;reader;
+StartupNotify=true
+X-KDE-StartupNotify=true

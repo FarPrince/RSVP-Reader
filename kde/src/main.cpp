@@ -1,0 +1,110 @@
+#include <QApplication>
+#include <QClipboard>
+#include <QCommandLineParser>
+#include <QDir>
+#include <QIcon>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QStandardPaths>
+#include <QUrl>
+
+#include "ArticleFetcher.h"
+#include "LibraryModel.h"
+#include "NotificationHelper.h"
+#include "RsvpEngine.h"
+#include "SettingsStore.h"
+#include "SingleInstanceGuard.h"
+#include "TrayIcon.h"
+
+namespace {
+
+RsvpSettings settingsFromStore(const SettingsStore &store)
+{
+    return store.load();
+}
+
+} // namespace
+
+int main(int argc, char *argv[])
+{
+    QApplication app(argc, argv);
+    app.setApplicationName(QStringLiteral("RSVP Reader"));
+    app.setApplicationVersion(QStringLiteral("0.1.0"));
+    app.setOrganizationDomain(QStringLiteral("github.io.farprince"));
+    app.setDesktopFileName(QStringLiteral("io.github.farprince.rsvpreader"));
+    app.setQuitOnLastWindowClosed(false); // keep running in the tray after the window closes
+
+    QCommandLineParser parser;
+    parser.setApplicationDescription(QStringLiteral("An RSVP (speed-reading) app for Plasma."));
+    parser.addHelpOption();
+    parser.addVersionOption();
+    parser.addPositionalArgument(QStringLiteral("text-or-url"),
+                                  QStringLiteral("Text or a URL to start reading immediately."));
+    parser.process(app);
+    const QString initialArg = parser.positionalArguments().value(0);
+
+    // A second launch (e.g. "Open With" from Dolphin, or a plain CLI invocation)
+    // forwards its argument to this instance instead of opening a second window.
+    SingleInstanceGuard guard(QStringLiteral("io.github.farprince.rsvpreader"));
+    if (!guard.tryBecomePrimary(initialArg)) {
+        return 0;
+    }
+
+    const QString configDir = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+    QDir().mkpath(configDir);
+    SettingsStore settingsStore(configDir + QStringLiteral("/rsvp-reader.ini"));
+
+    RsvpEngine engine;
+    engine.setSettings(settingsFromStore(settingsStore));
+
+    const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    QDir().mkpath(dataDir);
+    LibraryModel library(dataDir + QStringLiteral("/library.sqlite"), QStringLiteral("primary"));
+
+    ArticleFetcher fetcher;
+    NotificationHelper notifications;
+    TrayIcon tray;
+
+    QQmlApplicationEngine qmlEngine;
+    qmlEngine.rootContext()->setContextProperty(QStringLiteral("rsvpEngine"), &engine);
+    qmlEngine.rootContext()->setContextProperty(QStringLiteral("settingsStore"), &settingsStore);
+    qmlEngine.rootContext()->setContextProperty(QStringLiteral("libraryModel"), &library);
+    qmlEngine.rootContext()->setContextProperty(QStringLiteral("articleFetcher"), &fetcher);
+    qmlEngine.rootContext()->setContextProperty(QStringLiteral("notificationHelper"), &notifications);
+
+    QObject::connect(&tray, &TrayIcon::quitRequested, &app, &QApplication::quit);
+    QObject::connect(&tray, &TrayIcon::readClipboardRequested, [&]() {
+        const QString text = QGuiApplication::clipboard()->text();
+        if (!text.isEmpty()) {
+            engine.loadText(text);
+        }
+    });
+    QObject::connect(&tray, &TrayIcon::showRequested, &qmlEngine, [&qmlEngine]() {
+        const auto rootObjects = qmlEngine.rootObjects();
+        if (!rootObjects.isEmpty()) {
+            QMetaObject::invokeMethod(rootObjects.first(), "show");
+            QMetaObject::invokeMethod(rootObjects.first(), "raise");
+        }
+    });
+
+    QObject::connect(&guard, &SingleInstanceGuard::messageReceived, &engine, [&](const QString &message) {
+        if (!message.isEmpty()) {
+            engine.loadText(message);
+        }
+    });
+
+    QObject::connect(&engine, &RsvpEngine::finished, &notifications, [&]() {
+        notifications.notify(QStringLiteral("RSVP Reader"), QStringLiteral("Finished reading."));
+    });
+
+    qmlEngine.load(QUrl(QStringLiteral("qrc:/qt/qml/io/github/farprince/rsvpreader/qml/Main.qml")));
+    if (qmlEngine.rootObjects().isEmpty()) {
+        return -1;
+    }
+
+    if (!initialArg.isEmpty()) {
+        engine.loadText(initialArg);
+    }
+
+    return app.exec();
+}

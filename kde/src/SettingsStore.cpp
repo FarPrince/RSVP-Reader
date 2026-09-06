@@ -1,0 +1,71 @@
+#include "SettingsStore.h"
+
+SettingsStore::SettingsStore(const QString &filePath, QObject *parent)
+    : QObject(parent)
+    , m_settings(filePath, QSettings::IniFormat)
+{
+}
+
+RsvpSettings SettingsStore::load() const
+{
+    RsvpSettings settings;
+    settings.wordsPerMinute = m_settings.value(QStringLiteral("wordsPerMinute"), settings.wordsPerMinute).toInt();
+    settings.chunkSize = m_settings.value(QStringLiteral("chunkSize"), settings.chunkSize).toInt();
+    settings.sentenceEndPauseMultiplier =
+        m_settings.value(QStringLiteral("sentenceEndPauseMultiplier"), settings.sentenceEndPauseMultiplier).toDouble();
+    settings.commaPauseMultiplier =
+        m_settings.value(QStringLiteral("commaPauseMultiplier"), settings.commaPauseMultiplier).toDouble();
+    settings.paragraphPauseMultiplier =
+        m_settings.value(QStringLiteral("paragraphPauseMultiplier"), settings.paragraphPauseMultiplier).toDouble();
+    settings.longWordThreshold =
+        m_settings.value(QStringLiteral("longWordThreshold"), settings.longWordThreshold).toInt();
+    settings.longWordExtraMillisPerChar =
+        m_settings.value(QStringLiteral("longWordExtraMillisPerChar"), settings.longWordExtraMillisPerChar).toDouble();
+    return settings;
+}
+
+void SettingsStore::save(const RsvpSettings &settings)
+{
+    m_settings.setValue(QStringLiteral("wordsPerMinute"), settings.wordsPerMinute);
+    m_settings.setValue(QStringLiteral("chunkSize"), settings.chunkSize);
+    m_settings.setValue(QStringLiteral("sentenceEndPauseMultiplier"), settings.sentenceEndPauseMultiplier);
+    m_settings.setValue(QStringLiteral("commaPauseMultiplier"), settings.commaPauseMultiplier);
+    m_settings.setValue(QStringLiteral("paragraphPauseMultiplier"), settings.paragraphPauseMultiplier);
+    m_settings.setValue(QStringLiteral("longWordThreshold"), settings.longWordThreshold);
+    m_settings.setValue(QStringLiteral("longWordExtraMillisPerChar"), settings.longWordExtraMillisPerChar);
+    m_settings.sync();
+    emit changed();
+}
+
+QString SettingsStore::fontFamily() const
+{
+    return m_settings.value(QStringLiteral("fontFamily"), QStringLiteral("sans")).toString();
+}
+
+void SettingsStore::setFontFamily(const QString &value)
+{
+    m_settings.setValue(QStringLiteral("fontFamily"), value);
+    emit changed();
+}
+
+int SettingsStore::fontSizeSp() const
+{
+    return m_settings.value(QStringLiteral("fontSizeSp"), 42).toInt();
+}
+
+void SettingsStore::setFontSizeSp(int value)
+{
+    m_settings.setValue(QStringLiteral("fontSizeSp"), value);
+    emit changed();
+}
+
+bool SettingsStore::highlightOrp() const
+{
+    return m_settings.value(QStringLiteral("highlightOrp"), true).toBool();
+}
+
+void SettingsStore::setHighlightOrp(bool value)
+{
+    m_settings.setValue(QStringLiteral("highlightOrp"), value);
+    emit changed();
+}

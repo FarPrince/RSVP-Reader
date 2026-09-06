@@ -1,0 +1,96 @@
+#pragma once
+
+#include <QList>
+#include <QObject>
+#include <QString>
+#include <QTimer>
+
+#include "RsvpChunk.h"
+#include "RsvpSettings.h"
+
+/**
+ * Stateful RSVP playback engine, exposed to QML via Q_PROPERTY.
+ *
+ * The pure tokenizing/timing math lives in RsvpTokenizer; this class owns the
+ * play/pause state machine and a QTimer that calls advance() after each
+ * chunk's delay. advance() is also safe to call directly (bypassing the
+ * timer), which is how the unit tests exercise playback deterministically.
+ */
+class RsvpEngine : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(QString currentText READ currentText NOTIFY chunkChanged)
+    Q_PROPERTY(int orpIndex READ orpIndex NOTIFY chunkChanged)
+    Q_PROPERTY(bool isPlaying READ isPlaying NOTIFY playingChanged)
+    Q_PROPERTY(bool isFinished READ isFinished NOTIFY chunkChanged)
+    Q_PROPERTY(float progress READ progress NOTIFY chunkChanged)
+    Q_PROPERTY(qint64 remainingMillis READ remainingMillis NOTIFY chunkChanged)
+    Q_PROPERTY(int wordsPerMinute READ wordsPerMinute WRITE setWordsPerMinute NOTIFY settingsChanged)
+    Q_PROPERTY(int chunkSize READ chunkSize WRITE setChunkSize NOTIFY settingsChanged)
+    Q_PROPERTY(double sentenceEndPauseMultiplier READ sentenceEndPauseMultiplier WRITE setSentenceEndPauseMultiplier NOTIFY settingsChanged)
+    Q_PROPERTY(double commaPauseMultiplier READ commaPauseMultiplier WRITE setCommaPauseMultiplier NOTIFY settingsChanged)
+    Q_PROPERTY(double paragraphPauseMultiplier READ paragraphPauseMultiplier WRITE setParagraphPauseMultiplier NOTIFY settingsChanged)
+    Q_PROPERTY(int longWordThreshold READ longWordThreshold WRITE setLongWordThreshold NOTIFY settingsChanged)
+
+public:
+    explicit RsvpEngine(QObject *parent = nullptr);
+
+    void loadText(const QString &text);
+
+    Q_INVOKABLE void play();
+    Q_INVOKABLE void pause();
+    Q_INVOKABLE void togglePlayPause();
+    Q_INVOKABLE void restart();
+    Q_INVOKABLE void stepForward();
+    Q_INVOKABLE void stepBackward();
+    Q_INVOKABLE void seekTo(int index);
+
+    /** Advances one chunk if currently playing. Public so tests can drive playback
+     *  deterministically without waiting on the real timer. */
+    void advance();
+
+    QString currentText() const;
+    int orpIndex() const;
+    bool isPlaying() const { return m_isPlaying; }
+    bool isFinished() const;
+    float progress() const;
+    qint64 remainingMillis() const;
+    int currentIndex() const { return m_currentIndex; }
+    int size() const { return m_chunks.size(); }
+
+    int wordsPerMinute() const { return m_settings.wordsPerMinute; }
+    void setWordsPerMinute(int value);
+    int chunkSize() const { return m_settings.chunkSize; }
+    void setChunkSize(int value);
+    double sentenceEndPauseMultiplier() const { return m_settings.sentenceEndPauseMultiplier; }
+    void setSentenceEndPauseMultiplier(double value);
+    double commaPauseMultiplier() const { return m_settings.commaPauseMultiplier; }
+    void setCommaPauseMultiplier(double value);
+    double paragraphPauseMultiplier() const { return m_settings.paragraphPauseMultiplier; }
+    void setParagraphPauseMultiplier(double value);
+    int longWordThreshold() const { return m_settings.longWordThreshold; }
+    void setLongWordThreshold(int value);
+
+    const RsvpSettings &settings() const { return m_settings; }
+    void setSettings(const RsvpSettings &settings);
+
+signals:
+    void chunkChanged();
+    void playingChanged();
+    void settingsChanged();
+    void finished();
+    /** Fired once when loadText() sets brand-new content (not on every chunk
+     *  advance) -- the UI's cue to navigate to the reader page. */
+    void textLoaded();
+
+private:
+    void scheduleTick();
+    void retokenize(bool preservePosition);
+
+    QString m_sourceText;
+    RsvpSettings m_settings;
+    QList<RsvpChunk> m_chunks;
+    int m_currentIndex = 0;
+    bool m_isPlaying = false;
+    QTimer m_timer;
+};

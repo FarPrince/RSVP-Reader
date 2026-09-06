@@ -1,0 +1,87 @@
+package io.github.farprince.rsvpreader
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import io.github.farprince.rsvpreader.ui.MainViewModel
+import io.github.farprince.rsvpreader.ui.screens.LibraryScreen
+import io.github.farprince.rsvpreader.ui.screens.ReaderScreen
+import io.github.farprince.rsvpreader.ui.screens.SettingsScreen
+import io.github.farprince.rsvpreader.ui.theme.RsvpReaderTheme
+
+private const val ROUTE_LIBRARY = "library"
+private const val ROUTE_READER = "reader"
+private const val ROUTE_SETTINGS = "settings"
+
+class MainActivity : ComponentActivity() {
+
+    private var viewModel: MainViewModel? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        setContent {
+            val vm: MainViewModel = viewModel()
+            viewModel = vm
+            val settings by vm.settings.collectAsState()
+            val navController = rememberNavController()
+
+            LaunchedEffect(Unit) {
+                handleIncomingIntent(intent, vm)
+            }
+            LaunchedEffect(vm) {
+                vm.navigateToReader.collect { navController.navigate(ROUTE_READER) }
+            }
+
+            RsvpReaderTheme(appTheme = settings.theme) {
+                NavHost(navController = navController, startDestination = ROUTE_LIBRARY) {
+                    composable(ROUTE_LIBRARY) {
+                        LibraryScreen(
+                            viewModel = vm,
+                            onOpenReader = { navController.navigate(ROUTE_READER) },
+                            onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
+                        )
+                    }
+                    composable(ROUTE_READER) {
+                        ReaderScreen(
+                            viewModel = vm,
+                            onBack = { navController.popBackStack() },
+                            onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
+                        )
+                    }
+                    composable(ROUTE_SETTINGS) {
+                        SettingsScreen(viewModel = vm, onBack = { navController.popBackStack() })
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        viewModel?.let { handleIncomingIntent(intent, it) }
+    }
+
+    private fun handleIncomingIntent(intent: Intent?, vm: MainViewModel) {
+        intent ?: return
+        val sharedText = when (intent.action) {
+            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
+            Intent.ACTION_PROCESS_TEXT -> intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
+            else -> null
+        }
+        if (!sharedText.isNullOrBlank()) {
+            vm.ingestSharedText(sharedText)
+        }
+    }
+}

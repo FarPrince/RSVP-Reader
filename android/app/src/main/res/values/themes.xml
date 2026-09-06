@@ -1,0 +1,7 @@
+<resources>
+    <!-- Base application theme; the real theming (Material 3 Expressive, dynamic
+         color, dark/light) is applied in Compose via ui/theme/Theme.kt. This XML
+         theme only needs to exist to satisfy the manifest and to draw the window
+         background before Compose takes over. -->
+    <style name="Theme.RsvpReader" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>
