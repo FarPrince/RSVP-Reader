@@ -12,29 +12,56 @@ those first.
 
 ## Current status
 
-Everything was built and pushed from a cloud sandbox (Ubuntu 24.04, no
-Android SDK, no KF6, and outbound network to Google's Maven repo
-(`dl.google.com`/`maven.google.com`) blocked by that sandbox's network
-policy). Given those constraints:
+The KDE/Fedora half is now built, run, and packaged for real on a Fedora
+KDE machine (Qt 6.11, KF6 Kirigami 6.29). The Android half still hasn't
+been compiled.
 
-- ✅ **Verified**: `android/engine/` (pure-Kotlin RSVP engine/tokenizer/
+- ✅ **Verified — KDE, full app**: `cmake -B build && cmake --build build`
+  builds the real Kirigami/QML `rsvp-reader` executable (Fedora 44,
+  `qt6-*-devel` + `kf6-kirigami-devel` + `extra-cmake-modules`). All 4
+  QtTest suites pass; clean under `-Wall -Wextra`. The app launches under
+  Plasma Wayland: window renders with Breeze theming, ReaderPage shows the
+  ORP pivot-letter highlight, and `SingleInstanceGuard` forwarding works (a
+  second `rsvp-reader "…"` invocation loads its text into the running
+  window instead of opening a second one). *Not* click-tested end to end:
+  live settings-slider updates, library persistence/resume, and the tray
+  menu rely on the (unit-tested) engine/model code but weren't driven
+  through the GUI.
+- ✅ **Verified — RPM**: `cd build && cpack -G RPM` produces
+  `rsvp-reader-0.1.0-1.x86_64.rpm` from the real app. `rpm -qip`/`-qlp`
+  check out (binary, `.desktop`, appdata.xml, icon all present; autodetected
+  `libKirigami`/`libQt6*` deps plus the explicit `kf6-kirigami` /
+  `qt6-qtbase >= 6.4` / `qt6-qtdeclarative` requires). Not yet
+  `dnf install`-tested on a clean machine.
+- ✅ **Verified — `android/engine/`**: pure-Kotlin RSVP engine/tokenizer/
   article extractor — `cd android/engine && gradle test`, 26 passing
-  assertions) and `kde/`'s core library (`RsvpEngine`, `RsvpTokenizer`,
-  `ArticleExtractor`, `LibraryModel`, `SettingsStore`,
-  `SingleInstanceGuard`, `NotificationHelper` — `cmake -B build
-  -DBUILD_QML_UI=OFF && cmake --build build && ctest --test-dir build`, 4
-  QtTest suites, all passing, clean under `-Wall -Wextra`).
-- ✅ **Smoke-tested but not the real thing**: `kde/CMakeLists.txt`'s CPack
-  RPM config (`cpack -G RPM` after a build) was verified end-to-end against
-  a throwaway executable in that same sandbox (real `rpmbuild`, valid
-  `.rpm` produced with correct metadata) — confirming the CPack/RPM
-  *mechanism* works, not that the real app packages correctly, since that
-  needs the KF6 build below to succeed first.
+  assertions (verified in the original cloud sandbox).
 - ⚠️ **Written, reviewed, never compiled**: `android/app/` (the actual
-  Android app — Compose UI, Room, DataStore, the manifest) and
-  `kde/qml/` + `kde/src/main.cpp` (the Kirigami desktop shell). These need
-  a real Android SDK / real Fedora KF6 install respectively, neither of
-  which existed in the sandbox that wrote them.
+  Android app — Compose UI, Room, DataStore, the manifest). Needs a real
+  Android SDK + network to Google's Maven.
+
+### Fixes made while getting the KDE app to build (already committed)
+
+- `kde/CMakeLists.txt`: added `find_package(ECM)` + `CMAKE_MODULE_PATH`
+  before `find_package(KF6 …)` — Fedora ships only per-framework
+  `KF6*Config.cmake`, so the single-call `KF6 COMPONENTS` form needs ECM's
+  `FindKF6.cmake` on the module path. Also gave the RPM a real
+  `%description` instead of the CPack boilerplate.
+- `kde/src/main.cpp`: load the root QML via
+  `qmlEngine.loadFromModule("io.github.farprince.rsvpreader", "Main")`
+  instead of a hardcoded `qrc:/qt/qml/…` path. With this project's
+  `cmake_minimum_required(3.16)` the Qt `QTP0001` policy is OLD, so
+  `qt_add_qml_module` puts resources under `qrc:/io/github/farprince/…`,
+  not `qrc:/qt/qml/…` — the old hardcoded path 404'd and the app exited -1.
+
+### Known cosmetic issue (not blocking)
+
+`Main.qml:*: QML …Page: Created graphical object was not placed in the
+graphics scene.` prints to stderr on startup for the `pageStack`
+`initialPage` (and any pushed page). It's Kirigami PageRow noise during
+page instantiation — the pages render fine (see screenshots) and the app
+is fully usable. Left alone rather than chasing a Kirigami-internal
+warning.
 
 ## What's left — do this in a local session with real tooling
 
@@ -72,9 +99,7 @@ The debug APK lands at `android/app/build/outputs/apk/debug/app-debug.apk`
 — that's what should be attached to the release (see "Debug-signed" note
 below; nothing further to do to make it installable).
 
-### 2. Build & verify the KDE app
-
-On real Fedora:
+### 2. Build & verify the KDE app — ✅ DONE (Fedora 44, Sep 2026)
 
 ```
 sudo dnf install cmake extra-cmake-modules gcc-c++ rpm-build \
@@ -86,52 +111,41 @@ cmake --build build -j$(nproc)
 ./build/rsvp-reader
 ```
 
-Check under real Plasma:
-- The window actually renders with Kirigami/Breeze styling (colors track
-  your Plasma color scheme automatically — no manual dark/light toggle
-  needed, so there shouldn't be one).
+Builds clean and runs (see "Current status" above for exactly what was and
+wasn't checked through the GUI). Still worth doing on the next pass, ideally
+click-tested under Plasma:
 - Drag a link or some selected text onto the window and it starts reading.
-- `./build/rsvp-reader some/file.txt` and a second concurrent launch both
-  forward to the one running window instead of opening a duplicate
-  (`SingleInstanceGuard`).
 - The tray icon shows up (Show / Read Clipboard / Quit) and a notification
   fires when a session finishes.
 - Settings page sliders (speed, chunk size, pause tuning, font/size) update
   playback live and persist (`~/.config/rsvp-reader.ini` by default).
+- Library resume-from-where-you-left-off.
 
-If something in `kde/qml/*.qml` doesn't compile against your KF6 version,
-the C++ core (already unit-tested, see above) is the trustworthy half to
-debug from — the bug is almost certainly in the QML, not the engine.
+If something in `kde/qml/*.qml` doesn't compile against a newer KF6, the
+C++ core (unit-tested) is the trustworthy half to debug from.
 
-### 3. Package the RPM
-
-Once the app builds and runs correctly above:
+### 3. Package the RPM — ✅ DONE
 
 ```
 cd kde/build
 cpack -G RPM
 ```
 
-Produces `rsvp-reader-0.1.0-1.x86_64.rpm` (or similar — see
-`CPACK_RPM_FILE_NAME` in `kde/CMakeLists.txt`). Sanity-check it:
-
-```
-rpm -qip rsvp-reader-*.rpm      # metadata looks right
-rpm -qlp rsvp-reader-*.rpm      # binary, .desktop, appdata.xml, icon all present
-sudo dnf install ./rsvp-reader-*.rpm   # actually install and run it
-```
+Produces `rsvp-reader-0.1.0-1.x86_64.rpm`. `rpm -qip`/`-qlp`/`--requires`
+all check out. Still untested: `sudo dnf install ./rsvp-reader-*.rpm` on a
+clean machine.
 
 ### 4. Create the GitHub release
 
-Tag a version (e.g. `v0.1.0`) and create a GitHub release attaching both:
+A **KDE-only `v0.1.0` release** (RPM attached, APK noted as "to follow")
+is cut from this same local pass. When the APK exists, attach it to that
+same release:
 
-- `android/app/build/outputs/apk/debug/app-debug.apk`
-- `kde/build/rsvp-reader-*.rpm`
+```
+gh release upload v0.1.0 android/app/build/outputs/apk/debug/app-debug.apk
+```
 
-Whatever's available locally — `gh release create v0.1.0 <apk> <rpm> --title
-"v0.1.0" --generate-notes`, the GitHub web UI, or the GitHub MCP tools —
-is fine; there's no CI/release-automation workflow in this repo (yet) to
-defer to.
+There's no CI/release-automation workflow in this repo (yet).
 
 ## Notes for whoever does this
 

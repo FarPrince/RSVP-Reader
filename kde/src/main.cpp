@@ -97,7 +97,9 @@ int main(int argc, char *argv[])
         notifications.notify(QStringLiteral("RSVP Reader"), QStringLiteral("Finished reading."));
     });
 
-    qmlEngine.load(QUrl(QStringLiteral("qrc:/qt/qml/io/github/farprince/rsvpreader/qml/Main.qml")));
+    // loadFromModule (not a hardcoded qrc: path) so this keeps working
+    // regardless of the qt_add_qml_module resource prefix (QTP0001 policy).
+    qmlEngine.loadFromModule(QStringLiteral("io.github.farprince.rsvpreader"), QStringLiteral("Main"));
     if (qmlEngine.rootObjects().isEmpty()) {
         return -1;
     }

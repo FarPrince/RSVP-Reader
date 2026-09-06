@@ -51,6 +51,12 @@ target_link_libraries(rsvpcore PUBLIC Qt6::Core Qt6::Network Qt6::Sql Qt6::DBus)
 # repo's own sandbox verification only ever exercises BUILD_QML_UI=OFF).
 # ---------------------------------------------------------------------------
 if(BUILD_QML_UI)
+    # ECM ships FindKF6.cmake (the single-call `find_package(KF6 COMPONENTS ...)`
+    # wrapper); Fedora only installs the per-framework KF6*Config.cmake files, so
+    # ECM's module path has to be on CMAKE_MODULE_PATH before KF6 can be found.
+    find_package(ECM REQUIRED NO_MODULE)
+    list(APPEND CMAKE_MODULE_PATH ${ECM_MODULE_PATH})
+
     find_package(Qt6 REQUIRED COMPONENTS Widgets Qml Quick)
     find_package(KF6 REQUIRED COMPONENTS Kirigami)
 
@@ -94,6 +100,11 @@ if(BUILD_QML_UI)
     set(CPACK_PACKAGE_VENDOR "FarPrince")
     set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
     set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Read text and articles fast with RSVP")
+    set(CPACK_RPM_PACKAGE_DESCRIPTION
+"RSVP Reader flashes text one chunk at a time at a speed you control, with ORP
+pivot-letter highlighting, pause tuning, a SQLite reading library, and heuristic
+article extraction from a URL. Native C++/Qt6/Kirigami; themes follow your Plasma
+color scheme.")
     set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/FarPrince/RSVP-Reader")
     set(CPACK_PACKAGING_INSTALL_PREFIX "/usr")
     set(CPACK_GENERATOR "RPM")
