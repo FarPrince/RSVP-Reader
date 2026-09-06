@@ -37,6 +37,22 @@ To install system-wide (binary, `.desktop` launcher, AppStream metadata, icon):
 sudo cmake --install build
 ```
 
+## Packaging an RPM
+
+```
+sudo dnf install rpm-build   # if not already present
+cd build
+cpack -G RPM
+rpm -qip rsvp-reader-*.rpm   # sanity-check the metadata
+```
+
+The `CPack`/RPM config (`kde/CMakeLists.txt`, bottom of the `BUILD_QML_UI`
+block) was smoke-tested end-to-end in this project's own sandbox — a real
+`rpmbuild` run producing a valid `.rpm` with correct name/version/license/
+summary — but only against a throwaway executable, since the real
+`rsvp-reader` target needs the KF6 build above to succeed first. Build and
+package the real thing on Fedora before trusting it further.
+
 ## Building just the core library + tests (no KDE Frameworks needed)
 
 The RSVP engine, tokenizer, article extractor, settings store, library

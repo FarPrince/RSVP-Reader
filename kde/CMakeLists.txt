@@ -85,6 +85,24 @@ if(BUILD_QML_UI)
             DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
     install(FILES packaging/io.github.farprince.rsvpreader.svg
             DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+
+    # ---------------------------------------------------------------------
+    # `cpack -G RPM` (after a normal build) produces rsvp-reader-<version>.rpm
+    # from the install() rules above. Needs `rpmbuild` (Fedora: `rpm-build`).
+    # ---------------------------------------------------------------------
+    set(CPACK_PACKAGE_NAME "rsvp-reader")
+    set(CPACK_PACKAGE_VENDOR "FarPrince")
+    set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
+    set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Read text and articles fast with RSVP")
+    set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/FarPrince/RSVP-Reader")
+    set(CPACK_PACKAGING_INSTALL_PREFIX "/usr")
+    set(CPACK_GENERATOR "RPM")
+    set(CPACK_RPM_FILE_NAME "RPM-DEFAULT")
+    set(CPACK_RPM_PACKAGE_LICENSE "MIT")
+    set(CPACK_RPM_PACKAGE_GROUP "Applications/Text")
+    set(CPACK_RPM_PACKAGE_AUTOREQPROV YES)
+    set(CPACK_RPM_PACKAGE_REQUIRES "qt6-qtbase >= 6.4, qt6-qtdeclarative, kf6-kirigami")
+    include(CPack)
 endif()
 
 # ---------------------------------------------------------------------------

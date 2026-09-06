@@ -57,7 +57,9 @@ build-verified:
 Each subproject's README has the exact commands to build and verify the
 unverified half yourself (an Android SDK + network to Google's Maven for
 the app; `kf6-kirigami-devel` and friends on real Fedora for the desktop
-shell).
+shell). **[`CLAUDE.md`](CLAUDE.md)** has the concrete step-by-step for
+finishing that verification and cutting a release (APK + RPM) from a
+machine that actually has that tooling.
 
 ## License
 
