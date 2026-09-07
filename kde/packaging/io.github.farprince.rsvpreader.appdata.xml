@@ -9,9 +9,9 @@
     <p>
       RSVP Reader flashes text one chunk at a time at a speed you control, so
       you don't need to move your eyes across the page (Rapid Serial Visual
-      Presentation). Paste text, drop a link on the window, or open a .txt
-      file from your file manager, then tune words-per-minute, chunk size,
-      font, and pause behavior to taste.
+      Presentation). Paste text, drop a link on the window, or open a
+      .txt, .epub, or .docx file from your file manager, then tune
+      words-per-minute, chunk size, font, and pause behavior to taste.
     </p>
   </description>
   <launchable type="desktop-id">io.github.farprince.rsvpreader.desktop</launchable>
@@ -21,6 +21,11 @@
   </provides>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.1.1" date="2026-09-07">
+      <description>
+        <p>Adds EPUB and DOCX file support (Open With, in-app picker, drag-and-drop) and upgrades web-article extraction to the bundled go-readability engine, with the built-in heuristic as a fallback.</p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-09-06">
       <description>
         <p>Initial release: RSVP playback, speed/appearance settings, reading library, and desktop integration.</p>
