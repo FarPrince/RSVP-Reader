@@ -12,9 +12,10 @@ those first.
 
 ## Current status
 
-The KDE/Fedora half is now built, run, and packaged for real on a Fedora
-KDE machine (Qt 6.11, KF6 Kirigami 6.29). The Android half still hasn't
-been compiled.
+Both halves now compile for real. The KDE app was built, run, and packaged
+on a Fedora KDE machine (Qt 6.11, KF6 Kirigami 6.29). The Android app now
+builds a debug APK (AGP 8.11.2, Kotlin 2.2.21, JDK 21) but has not been
+installed or run on a device/emulator.
 
 - ✅ **Verified — KDE, full app**: `cmake -B build && cmake --build build`
   builds the real Kirigami/QML `rsvp-reader` executable (Fedora 44,
@@ -34,13 +35,19 @@ been compiled.
   `qt6-qtbase >= 6.4` / `qt6-qtdeclarative` requires). Not yet
   `dnf install`-tested on a clean machine.
 - ✅ **Verified — `android/engine/`**: pure-Kotlin RSVP engine/tokenizer/
-  article extractor — `cd android/engine && gradle test`, 26 passing
-  assertions (verified in the original cloud sandbox).
-- ⚠️ **Written, reviewed, never compiled**: `android/app/` (the actual
-  Android app — Compose UI, Room, DataStore, the manifest). Needs a real
-  Android SDK + network to Google's Maven.
+  article extractor — `./gradlew :engine:test`, 26 tests green (re-run
+  locally after the Kotlin 2.2.21 / okhttp 4.12.0 downgrade below).
+- ✅ **Built (not run) — `android/app/`**: `./gradlew :app:assembleDebug`
+  produces `app/build/outputs/apk/debug/app-debug.apk` (~19 MB,
+  debug-signed). `aapt2 dump badging` confirms `io.github.farprince.rsvpreader`
+  0.1.0, minSdk 26 / target 36, `INTERNET` permission, and MainActivity
+  wired for `MAIN`/`LAUNCHER` + `ACTION_SEND` + `ACTION_PROCESS_TEXT`
+  (both `text/plain`). `./gradlew :app:lintDebug` — 0 errors, 12 benign
+  warnings. **Not** installed/run: no device or emulator was attached, so
+  the Compose UI, Room persistence, share-in flows, and Material You color
+  are still un-exercised at runtime.
 
-### Fixes made while getting the KDE app to build (already committed)
+### Fixes made getting the KDE app to build (committed)
 
 - `kde/CMakeLists.txt`: added `find_package(ECM)` + `CMAKE_MODULE_PATH`
   before `find_package(KF6 …)` — Fedora ships only per-framework
@@ -54,6 +61,35 @@ been compiled.
   `qt_add_qml_module` puts resources under `qrc:/io/github/farprince/…`,
   not `qrc:/qt/qml/…` — the old hardcoded path 404'd and the app exited -1.
 
+### Fixes made getting the Android app to build (committed)
+
+The versions the cloud sandbox pinned were partly ahead of what actually
+exists / is mutually compatible:
+
+- `android/build.gradle.kts` + `app/build.gradle.kts`: AGP 8.9.1 → 8.11.2,
+  Kotlin 2.4.10 → 2.2.21, KSP `2.3.11` (no such version) → `2.2.21-2.0.5`.
+  KSP has no Kotlin-2.3/2.4 release yet, and Room needs KSP, so the app is
+  held at the newest KSP-supported Kotlin. Added the
+  `org.jetbrains.kotlin.plugin.compose` plugin (mandatory for Compose on
+  Kotlin 2.0+; `buildFeatures { compose = true }` alone isn't enough).
+- `app/build.gradle.kts`: Room 2.6.1 → 2.8.4 — 2.6.1 + KSP2 dies with
+  `unexpected jvm signature V`; 2.7+ is KSP2-clean.
+- `engine/build.gradle.kts`: Kotlin 2.4.10 → 2.2.21 (metadata compat with
+  the app), okhttp 5.5.0 → 4.12.0 — okhttp 5's Android variant demands
+  `compileSdk 37`; 4.12.0 is a plain JVM jar. One matching source tweak in
+  `ArticleFetcher.kt` (`response.body` is nullable in okhttp 4).
+- `app/.../ui/theme/Theme.kt`: `MaterialExpressiveTheme` → stable
+  `MaterialTheme`. Expressive is still `internal` in material3 1.4.0 (only
+  public in the 1.5.0-alphas). Dynamic Material You color is unchanged;
+  only the Expressive motion/shape scheme is dropped for now.
+- `app/.../ui/screens/{Library,Reader}Screen.kt`: removed a bogus
+  `import androidx.compose.foundation.layout.weight` that resolved to an
+  `internal` symbol — `Modifier.weight` comes from the `Row`/`Column`
+  scope receiver, no import.
+- Added a committed Gradle wrapper (`android/gradlew`, `gradle/wrapper/`,
+  Gradle 8.14) — there wasn't one, though every instruction assumes
+  `./gradlew`. Bumped `org.gradle.jvmargs` to `-Xmx4g` for KSP2/Room.
+
 ### Known cosmetic issue (not blocking)
 
 `Main.qml:*: QML …Page: Created graphical object was not placed in the
@@ -63,41 +99,36 @@ page instantiation — the pages render fine (see screenshots) and the app
 is fully usable. Left alone rather than chasing a Kirigami-internal
 warning.
 
-## What's left — do this in a local session with real tooling
+## What's left
 
-If you're picking this up in a local Claude Code session (or a human is,
-following these same steps), here's the concrete path to a real release
-with a working APK and RPM attached:
+The APK and RPM both build and are attached to the `v0.1.0` release. What
+remains is runtime verification on real hardware.
 
-### 1. Build & verify the Android app
+### 1. Build & verify the Android app — ⚙️ BUILDS, not yet run
 
 ```
 cd android
-./gradlew assembleDebug
-./gradlew :app:lint          # optional, catches manifest/resource issues
+export JAVA_HOME=<a JDK 21>          # AGP 8.11 wants 17-21; JDK 21 used here
+export ANDROID_HOME=<sdk>            # needs platforms;android-36, build-tools;36.0.0
+./gradlew :app:assembleDebug        # -> app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:lintDebug           # 0 errors / 12 benign warnings as of now
+./gradlew :engine:test             # 26 green
 ```
 
-Needs an Android SDK (`ANDROID_HOME` set; `sdkmanager` can provision
-`platforms;android-36` and `build-tools;36.0.0` per `app/build.gradle.kts`'s
-`compileSdk`/`targetSdk`) and normal internet access to Google's Maven.
-If a dependency version in `android/build.gradle.kts` or
-`android/app/build.gradle.kts` fails to resolve, it's pinned to what was
-current at write time — bump it to the latest per
-[developer.android.com/jetpack/androidx/versions](https://developer.android.com/jetpack/androidx/versions).
-
-Then actually install it on a device/emulator and check:
+Still to do — install on a device/emulator and check:
 - Sharing a URL or text from a browser into RSVP Reader shows up correctly
   (`ACTION_SEND`).
 - Selecting text anywhere and choosing "RSVP Reader" from the
   text-selection toolbar works (`ACTION_PROCESS_TEXT`).
 - Speed/chunk-size/font/theme settings actually change playback and persist
-  across restarts.
-- The Material 3 Expressive theme and Material You dynamic color look
-  right, light and dark.
+  across restarts (Room + DataStore).
+- Material You dynamic color looks right, light and dark. (Note: the theme
+  now uses the stable `MaterialTheme`, not `MaterialExpressiveTheme` —
+  see the fixes list above.)
 
-The debug APK lands at `android/app/build/outputs/apk/debug/app-debug.apk`
-— that's what should be attached to the release (see "Debug-signed" note
-below; nothing further to do to make it installable).
+If a dependency needs another bump, the constraint chain is: Room needs
+KSP, KSP tracks Kotlin and currently tops out at `2.2.21-2.0.5`, so the
+app's Kotlin can't move past 2.2.21 until KSP catches up.
 
 ### 2. Build & verify the KDE app — ✅ DONE (Fedora 44, Sep 2026)
 
@@ -135,17 +166,12 @@ Produces `rsvp-reader-0.1.0-1.x86_64.rpm`. `rpm -qip`/`-qlp`/`--requires`
 all check out. Still untested: `sudo dnf install ./rsvp-reader-*.rpm` on a
 clean machine.
 
-### 4. Create the GitHub release
+### 4. GitHub release — ✅ `v0.1.0` cut, both artifacts attached
 
-A **KDE-only `v0.1.0` release** (RPM attached, APK noted as "to follow")
-is cut from this same local pass. When the APK exists, attach it to that
-same release:
-
-```
-gh release upload v0.1.0 android/app/build/outputs/apk/debug/app-debug.apk
-```
-
-There's no CI/release-automation workflow in this repo (yet).
+`v0.1.0` has `rsvp-reader-0.1.0-1.x86_64.rpm` and `app-debug.apk` attached.
+Release notes flag that neither has been runtime-tested on real hardware
+yet. Re-cut or edit the notes once that's done. No CI/release-automation
+workflow in this repo (yet).
 
 ## Notes for whoever does this
 

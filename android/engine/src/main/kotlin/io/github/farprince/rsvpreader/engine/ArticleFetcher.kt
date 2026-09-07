@@ -14,7 +14,7 @@ class ArticleFetcher(private val client: OkHttpClient = OkHttpClient()) {
 
         client.newCall(request).execute().use { response ->
             check(response.isSuccessful) { "HTTP ${response.code} while fetching $url" }
-            val html = response.body.string()
+            val html = (response.body ?: error("Empty response body while fetching $url")).string()
             return ArticleExtractor.extract(html, baseUri = url)
         }
     }

@@ -2,7 +2,7 @@ package io.github.farprince.rsvpreader.ui.theme
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -18,9 +18,13 @@ private val LightColors = lightColorScheme(primary = SeedPrimary)
 private val DarkColors = darkColorScheme(primary = SeedPrimary)
 
 /**
- * App-wide Material 3 Expressive theme. Falls back to a static seeded palette
- * pre-Android 12 (no dynamic/Material You color), and otherwise follows the
- * device wallpaper-derived dynamic color scheme.
+ * App-wide Material 3 theme. Falls back to a static seeded palette pre-Android
+ * 12 (no dynamic/Material You color), and otherwise follows the device
+ * wallpaper-derived dynamic color scheme.
+ *
+ * Uses the stable [MaterialTheme]. Material 3 Expressive
+ * (`MaterialExpressiveTheme`) is still `internal` in the stable material3
+ * (1.4.0) — switch this back once Expressive graduates out of alpha.
  */
 @Composable
 fun RsvpReaderTheme(
@@ -43,7 +47,7 @@ fun RsvpReaderTheme(
         else -> LightColors
     }
 
-    MaterialExpressiveTheme(
+    MaterialTheme(
         colorScheme = colorScheme,
         content = content,
     )
