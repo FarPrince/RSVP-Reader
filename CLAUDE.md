@@ -17,6 +17,20 @@ on a Fedora KDE machine (Qt 6.11, KF6 Kirigami 6.29). The Android app now
 builds a debug APK (AGP 8.11.2, Kotlin 2.2.21, JDK 21) but has not been
 installed or run on a device/emulator.
 
+**EPUB/DOCX + article-extraction work (Sep 2026, this branch)** — adds
+`.epub`/`.docx` ingestion to both apps, in-app file pickers, OS file-type
+association, and upgrades URL extraction (Android → Readability4J
+in-process; KDE → bundled `go-readability` CLI built from source, C++
+heuristic kept as fallback). Verified locally: `./gradlew :engine:test`
+(Android engine, incl. new `DocumentExtractorTest`) green; `./gradlew
+:app:assembleDebug` + `:app:lintDebug` clean (0 errors); KDE
+`-DBUILD_QML_UI=OFF` build + `ctest` all 5 suites green under `-Wall
+-Wextra`; KDE full `-DBUILD_QML_UI=ON -DBUNDLE_GO_READABILITY=OFF` build
+produces `rsvp-reader`. **Not** verified: the `go-readability` CMake target
+(no Go toolchain on the build box — never actually `go install`ed/run), and
+nothing runtime-tested (no device; no Plasma click-test of the new file
+paths). See "What's left" for the go-readability version pin caveat.
+
 - ✅ **Verified — KDE, full app**: `cmake -B build && cmake --build build`
   builds the real Kirigami/QML `rsvp-reader` executable (Fedora 44,
   `qt6-*-devel` + `kf6-kirigami-devel` + `extra-cmake-modules`). All 4
@@ -90,6 +104,60 @@ exists / is mutually compatible:
   Gradle 8.14) — there wasn't one, though every instruction assumes
   `./gradlew`. Bumped `org.gradle.jvmargs` to `-Xmx4g` for KSP2/Room.
 
+### EPUB/DOCX & article-extraction layer (this branch)
+
+New shared shape on both sides: an `ExtractedArticle {title, text}` produced
+by format-specific extractors, with `\n\n` between paragraphs (the tokenizer
+keys paragraph pauses off blank lines).
+
+**Android** (`android/engine/.../engine/`):
+- `DocumentExtractor.kt` — `extractEpub(InputStream)` / `extractDocx(InputStream)`
+  via `java.util.zip` + jsoup (xmlParser mode); throws
+  `IllegalArgumentException` on malformed input. Top-level `internal fun
+  htmlToPlainText(html)` (jsoup `NodeVisitor`) is shared with `ArticleExtractor`.
+- `ArticleExtractor.kt` — `extract()` now runs Readability4J
+  (`net.dankito.readability4j:readability4j:1.0.8`, Apache-2.0) with a
+  lowered `wordThreshold` (50, not the default 500 — the default made it
+  discard short bodies and grab a sidebar), flattens `article.content` via
+  `htmlToPlainText`, and falls back to the old jsoup container-scoring
+  heuristic (`extractHeuristically`) when that's empty.
+- `MainViewModel.ingestUri(Uri, displayName?)` dispatches on MIME/extension
+  off `Dispatchers.IO`; `MainActivity` handles `ACTION_VIEW` +
+  `ACTION_SEND`/`EXTRA_STREAM`; manifest adds the `VIEW` filter + EPUB/DOCX
+  MIME on `SEND`; `LibraryScreen` adds an `OpenDocument` picker button.
+
+**KDE** (`kde/src/`, all in `rsvpcore` unless noted):
+- `third_party/miniz.{c,h}` — vendored miniz 3.0.2 (MIT). CMake now enables
+  `LANGUAGES C`; `miniz.c` gets `COMPILE_OPTIONS "-w"`.
+- `HtmlText.{h,cpp}` — `stripTags`/`decodeEntities` moved out of
+  `ArticleExtractor.cpp` verbatim (behaviour unchanged, its test still
+  passes) + new `toPlainText(html)`.
+- `DocumentExtractor.{h,cpp}` — `extractEpub`/`extractDocx` returning
+  `std::optional<ExtractedArticle>` (+ `QString *error`); miniz +
+  `QXmlStreamReader` by local element name.
+- `ExternalReadability.{h,cpp}` — `run(html)` shells out to the bundled
+  `go-readability --text -` / `--metadata -` (10 s timeout, `QProcess`);
+  resolves the binary next to the exe, at `../libexec/rsvp-reader/`, or on
+  PATH; any failure → `std::nullopt`.
+- `DocumentLoader.{h,cpp}` — **linked into the executable, not rsvpcore.**
+  `Q_INVOKABLE void open(QString)` classifies URL / local file / raw text
+  and emits `succeeded`/`failed` like `ArticleFetcher`. `main.cpp` routes
+  the CLI arg, `SingleInstanceGuard`, and the tray clipboard action through
+  it — which also fixes `rsvp-reader /path/file.txt` reading the path
+  literally.
+- `ArticleFetcher` tries `ExternalReadability::run` before the C++
+  heuristic, gated by `SettingsStore::useExternalReadability` (bool, default
+  true; wired in `main.cpp`, checkbox in `SettingsPage.qml`).
+- `CMakeLists.txt`: `option(BUNDLE_GO_READABILITY ON)` →
+  `find_program(go)` (FATAL if missing) + `add_custom_command` running `go
+  install …/go-readability@${GO_READABILITY_VERSION}` (default `latest`) →
+  `${CMAKE_BINARY_DIR}/go-readability` → `install(PROGRAMS … libexec/rsvp-reader)`.
+  **Deviation from the plan:** the plan called for a pinned
+  `third_party/go-readability-build/go.mod`; `go install pkg@version` needs
+  no local module, so there's a `GO_READABILITY_VERSION` cache var instead —
+  set it to a real `v2.x.y` tag for a reproducible build (unverified: no Go
+  on the box this was written on).
+
 ### Known cosmetic issue (not blocking)
 
 `Main.qml:*: QML …Page: Created graphical object was not placed in the
@@ -118,6 +186,11 @@ export ANDROID_HOME=<sdk>            # needs platforms;android-36, build-tools;3
 Still to do — install on a device/emulator and check:
 - Sharing a URL or text from a browser into RSVP Reader shows up correctly
   (`ACTION_SEND`).
+- "Open with → RSVP Reader" on a real `.epub` and `.docx` from a file
+  manager (`ACTION_VIEW`), the in-app file-picker button, and sharing a
+  `.docx` from another app (`ACTION_SEND` + `EXTRA_STREAM`) — title + body
+  render, resume works.
+- A shared news URL extracts cleanly via Readability4J.
 - Selecting text anywhere and choosing "RSVP Reader" from the
   text-selection toolbar works (`ACTION_PROCESS_TEXT`).
 - Speed/chunk-size/font/theme settings actually change playback and persist
@@ -130,21 +203,36 @@ If a dependency needs another bump, the constraint chain is: Room needs
 KSP, KSP tracks Kotlin and currently tops out at `2.2.21-2.0.5`, so the
 app's Kotlin can't move past 2.2.21 until KSP catches up.
 
-### 2. Build & verify the KDE app — ✅ DONE (Fedora 44, Sep 2026)
+### 2. Build & verify the KDE app — ✅ DONE (Fedora 44, Sep 2026); ⚙️ go-readability path UNVERIFIED
 
 ```
-sudo dnf install cmake extra-cmake-modules gcc-c++ rpm-build \
+sudo dnf install cmake extra-cmake-modules gcc-c++ rpm-build golang \
   qt6-qtbase-devel qt6-qtdeclarative-devel kf6-kirigami-devel
 
 cd kde
-cmake -B build
-cmake --build build -j$(nproc)
+cmake -B build                       # add -DGO_READABILITY_VERSION=v2.x.y to pin
+cmake --build build -j$(nproc)       # runs `go install …/go-readability@…` once
 ./build/rsvp-reader
 ```
 
-Builds clean and runs (see "Current status" above for exactly what was and
-wasn't checked through the GUI). Still worth doing on the next pass, ideally
-click-tested under Plasma:
+Original v0.1.0 app builds clean and runs. **The EPUB/DOCX + go-readability
+branch adds a build-time Go step that has not been exercised** (no Go
+toolchain where it was written). On the next Fedora pass, confirm:
+- `golang` present → `build/go-readability` is produced and
+  `sudo cmake --install build` puts it at `/usr/libexec/rsvp-reader/go-readability`.
+- `-DBUNDLE_GO_READABILITY=OFF` still configures/builds (heuristic-only).
+- Missing `go` fails configure with the intended clear message.
+- Open a news URL: article body is clean (go-readability path). Toggle
+  "Use go-readability" off in Settings, reopen → C++ heuristic. Hide
+  `build/go-readability`, reopen with the toggle on → graceful fallback, no
+  crash.
+- `rsvp-reader some-book.epub` / `some-doc.docx` start reading; "Open file…"
+  dialog and Dolphin "Open With" work; drag an `.epub` onto the window.
+- `rsvp-reader /path/to/file.txt` now reads the **file** (regression fix).
+- `cpack -G RPM`: `rpm -qlp` lists `…/libexec/rsvp-reader/go-readability`;
+  `rpm -qp --requires` unchanged (static Go binary).
+
+Still worth doing (unchanged from before), ideally click-tested under Plasma:
 - Drag a link or some selected text onto the window and it starts reading.
 - The tray icon shows up (Show / Read Clipboard / Quit) and a notification
   fires when a session finishes.

@@ -13,6 +13,7 @@ class SettingsStore : public QObject
     Q_PROPERTY(QString fontFamily READ fontFamily WRITE setFontFamily NOTIFY changed)
     Q_PROPERTY(int fontSizeSp READ fontSizeSp WRITE setFontSizeSp NOTIFY changed)
     Q_PROPERTY(bool highlightOrp READ highlightOrp WRITE setHighlightOrp NOTIFY changed)
+    Q_PROPERTY(bool useExternalReadability READ useExternalReadability WRITE setUseExternalReadability NOTIFY changed)
 
 public:
     /** `filePath` is an explicit INI file path (not QSettings' app-name-derived
@@ -30,6 +31,9 @@ public:
 
     bool highlightOrp() const;
     void setHighlightOrp(bool value);
+
+    bool useExternalReadability() const;
+    void setUseExternalReadability(bool value);
 
 signals:
     void changed();

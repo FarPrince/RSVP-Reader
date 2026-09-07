@@ -69,3 +69,14 @@ void SettingsStore::setHighlightOrp(bool value)
     m_settings.setValue(QStringLiteral("highlightOrp"), value);
     emit changed();
 }
+
+bool SettingsStore::useExternalReadability() const
+{
+    return m_settings.value(QStringLiteral("useExternalReadability"), true).toBool();
+}
+
+void SettingsStore::setUseExternalReadability(bool value)
+{
+    m_settings.setValue(QStringLiteral("useExternalReadability"), value);
+    emit changed();
+}

@@ -53,6 +53,18 @@ Kirigami.ScrollablePage {
 
         Kirigami.Separator {
             Kirigami.FormData.isSection: true
+            Kirigami.FormData.label: "Article extraction"
+        }
+
+        Controls.CheckBox {
+            Kirigami.FormData.label: "Use go-readability for web articles:"
+            text: "Falls back to the built-in heuristic if unavailable"
+            checked: settingsStore.useExternalReadability
+            onToggled: settingsStore.useExternalReadability = checked
+        }
+
+        Kirigami.Separator {
+            Kirigami.FormData.isSection: true
             Kirigami.FormData.label: "Advanced pausing"
         }
 

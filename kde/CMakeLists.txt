@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(rsvpreader VERSION 0.1.0 LANGUAGES CXX)
+project(rsvpreader VERSION 0.1.0 LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -28,10 +28,16 @@ add_library(rsvpcore STATIC
     src/RsvpTokenizer.cpp
     src/RsvpEngine.h
     src/RsvpEngine.cpp
+    src/HtmlText.h
+    src/HtmlText.cpp
     src/ArticleExtractor.h
     src/ArticleExtractor.cpp
     src/ArticleFetcher.h
     src/ArticleFetcher.cpp
+    src/ExternalReadability.h
+    src/ExternalReadability.cpp
+    src/DocumentExtractor.h
+    src/DocumentExtractor.cpp
     src/SettingsStore.h
     src/SettingsStore.cpp
     src/ReadingSession.h
@@ -41,9 +47,14 @@ add_library(rsvpcore STATIC
     src/SingleInstanceGuard.cpp
     src/NotificationHelper.h
     src/NotificationHelper.cpp
+    src/third_party/miniz.h
+    src/third_party/miniz.c
 )
 target_include_directories(rsvpcore PUBLIC src)
 target_link_libraries(rsvpcore PUBLIC Qt6::Core Qt6::Network Qt6::Sql Qt6::DBus)
+
+# Vendored third-party C: don't hold it to this project's warning flags.
+set_source_files_properties(src/third_party/miniz.c PROPERTIES COMPILE_OPTIONS "-w")
 
 # ---------------------------------------------------------------------------
 # Kirigami/QML desktop shell -- needs KDE Frameworks 6, see README.md for the
@@ -63,7 +74,11 @@ if(BUILD_QML_UI)
     add_library(rsvptray STATIC src/TrayIcon.h src/TrayIcon.cpp)
     target_link_libraries(rsvptray PUBLIC Qt6::Widgets rsvpcore)
 
-    qt_add_executable(rsvp-reader src/main.cpp)
+    qt_add_executable(rsvp-reader
+        src/main.cpp
+        src/DocumentLoader.h
+        src/DocumentLoader.cpp
+    )
     target_link_libraries(rsvp-reader PRIVATE
         rsvpcore
         rsvptray
@@ -72,6 +87,41 @@ if(BUILD_QML_UI)
         Qt6::Quick
         KF6::Kirigami
     )
+
+    # -----------------------------------------------------------------------
+    # go-readability: built from source (readeck/go-readability v2, MIT) and
+    # installed to <prefix>/libexec/rsvp-reader/. ArticleFetcher runs it as
+    # the primary web-article extractor, falling back to the C++ heuristic.
+    # Needs a Go toolchain + network at build time; the resulting binary is
+    # static and adds no runtime RPM dependency. Turn off with
+    # -DBUNDLE_GO_READABILITY=OFF (the app still works, heuristic-only).
+    # -----------------------------------------------------------------------
+    option(BUNDLE_GO_READABILITY "Build and bundle readeck/go-readability for web-article extraction" ON)
+    if(BUNDLE_GO_READABILITY)
+        set(GO_READABILITY_VERSION "latest" CACHE STRING
+            "Version of codeberg.org/readeck/go-readability/v2 to bundle (a tag like v2.0.0, or 'latest')")
+        find_program(GO_EXECUTABLE go)
+        if(NOT GO_EXECUTABLE)
+            message(FATAL_ERROR
+                "Go toolchain not found. Install it (Fedora: sudo dnf install golang), "
+                "or reconfigure with -DBUNDLE_GO_READABILITY=OFF.")
+        endif()
+        set(GO_READABILITY_BIN ${CMAKE_BINARY_DIR}/go-readability)
+        add_custom_command(
+            OUTPUT ${GO_READABILITY_BIN}
+            COMMAND ${CMAKE_COMMAND} -E env
+                    GOBIN=${CMAKE_BINARY_DIR}
+                    GOFLAGS=
+                    ${GO_EXECUTABLE} install
+                    codeberg.org/readeck/go-readability/v2/cmd/go-readability@${GO_READABILITY_VERSION}
+            COMMENT "Building bundled go-readability (${GO_READABILITY_VERSION}) -- needs Go + network"
+            VERBATIM
+        )
+        add_custom_target(go-readability-bin ALL DEPENDS ${GO_READABILITY_BIN})
+        add_dependencies(rsvp-reader go-readability-bin)
+        install(PROGRAMS ${GO_READABILITY_BIN}
+                DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/rsvp-reader)
+    endif()
 
     qt_add_qml_module(rsvp-reader
         URI io.github.farprince.rsvpreader
@@ -129,6 +179,7 @@ if(BUILD_TESTING_RSVP)
         RsvpTokenizerTest
         RsvpEngineTest
         ArticleExtractorTest
+        DocumentExtractorTest
         LibraryModelTest
     )
         add_executable(${test_name} tests/${test_name}.cpp)

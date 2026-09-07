@@ -4,6 +4,7 @@
 #include <QNetworkRequest>
 
 #include "ArticleExtractor.h"
+#include "ExternalReadability.h"
 
 ArticleFetcher::ArticleFetcher(QObject *parent)
     : QObject(parent)
@@ -23,6 +24,14 @@ void ArticleFetcher::fetch(const QUrl &url)
             return;
         }
         const QString html = QString::fromUtf8(reply->readAll());
+
+        if (m_useExternalReadability) {
+            if (const auto external = ExternalReadability::run(html)) {
+                emit succeeded(external->title, external->text, url);
+                return;
+            }
+        }
+
         const ExtractedArticle article = ArticleExtractor::extract(html);
         emit succeeded(article.title, article.text, url);
     });

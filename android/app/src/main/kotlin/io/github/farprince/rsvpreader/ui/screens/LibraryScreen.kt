@@ -7,9 +7,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Settings
@@ -48,11 +51,33 @@ fun LibraryScreen(
     val clipboard = LocalClipboardManager.current
     var showPasteDialog by remember { mutableStateOf(false) }
 
+    val openFileLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.ingestUri(uri)
+            onOpenReader()
+        }
+    }
+    val openFileMimeTypes = remember {
+        arrayOf(
+            "application/epub+zip",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "text/*",
+        )
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("RSVP Reader") },
                 actions = {
+                    IconButton(onClick = { openFileLauncher.launch(openFileMimeTypes) }) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.InsertDriveFile,
+                            contentDescription = "Open a file",
+                        )
+                    }
                     IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Default.Settings, contentDescription = "Settings")
                     }
@@ -74,7 +99,8 @@ fun LibraryScreen(
             ) {
                 Text(
                     "Share an article into RSVP Reader from your browser, select text " +
-                        "anywhere and choose “RSVP Reader”, or tap the paste button below.",
+                        "anywhere and choose “RSVP Reader”, open an EPUB or Word file with " +
+                        "the file button above, or tap the paste button below.",
                     style = MaterialTheme.typography.bodyLarge,
                 )
             }

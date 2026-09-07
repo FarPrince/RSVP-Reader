@@ -12,9 +12,16 @@ idiomatically-native codebases, not a shared cross-platform port:
 | | Android | Fedora KDE |
 |---|---|---|
 | Stack | Kotlin, Jetpack Compose, Material 3 Expressive | C++20, Qt6, Kirigami (KDE Frameworks 6) |
-| "Share into the app" | Android sharesheet (`ACTION_SEND`) + text-selection toolbar (`ACTION_PROCESS_TEXT`) | Drag & drop, CLI arg, "Open With" from Dolphin, clipboard-read from the tray |
+| Get text *in* | Sharesheet (`ACTION_SEND`), text-selection toolbar (`ACTION_PROCESS_TEXT`), "Open with" + in-app picker for files | Drag & drop, CLI arg, "Open With" from Dolphin, in-app file picker, clipboard-read from the tray |
+| Input formats | Plain text, web URL, `.epub`, `.docx`, `.html` | Plain text, web URL, `.epub`, `.docx`, `.html`, `.txt`/`.md` |
+| Article extraction | [Readability4J](https://github.com/dankito/Readability4J) (in-process) | bundled [`readeck/go-readability`](https://codeberg.org/readeck/go-readability) CLI, C++ heuristic fallback |
 | Styling | Material 3 Expressive, Material You dynamic color | Real Kirigami/Breeze widgets — Plasma theming comes for free |
 | Details | [`android/README.md`](android/README.md) | [`kde/README.md`](kde/README.md) |
+
+EPUB and DOCX are both ZIP-of-XML, so ingestion is "unzip, walk the XML,
+emit blank-line-separated paragraphs" — Android uses `java.util.zip` +
+jsoup, KDE uses a vendored [miniz](https://github.com/richgel999/miniz) +
+`QXmlStreamReader`. Neither adds a heavyweight ebook library.
 
 ## Why two separate codebases
 
@@ -23,10 +30,14 @@ code with Android, at the cost of only approximating Plasma's look. Native
 C++/Qt6/Kirigami was chosen instead so it actually *is* a Plasma app —
 real Breeze theming, real Kirigami components — not a Kotlin app wearing a
 KDE-flavored skin. The tradeoff is that the RSVP engine, settings model,
-and article-extraction heuristic are implemented twice (once in Kotlin
-under `android/engine/`, once in C++ under `kde/src/`), kept intentionally
-close in design so the two apps behave the same way, but with no shared
-code.
+tokenizer, and the EPUB/DOCX/article extraction layer are implemented
+twice (once in Kotlin under `android/engine/`, once in C++ under
+`kde/src/`), kept intentionally close in design so the two apps behave the
+same way, but with no shared code. The one deliberate asymmetry is web
+article extraction: Android runs Readability4J in-process, while KDE builds
+and bundles the `go-readability` CLI at build time (Go toolchain required)
+and shells out to it, keeping its hand-rolled C++ heuristic as the
+fallback.
 
 ## Verification status (read this before assuming it works)
 

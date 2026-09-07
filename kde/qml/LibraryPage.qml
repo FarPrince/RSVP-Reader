@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls as Controls
+import QtQuick.Dialogs as Dialogs
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
@@ -9,11 +10,30 @@ Kirigami.ScrollablePage {
 
     actions: [
         Kirigami.Action {
+            icon.name: "document-open"
+            text: "Open file…"
+            onTriggered: fileDialog.open()
+        },
+        Kirigami.Action {
             icon.name: "settings-configure"
             text: "Settings"
             onTriggered: applicationWindow().openSettings()
         }
     ]
+
+    Dialogs.FileDialog {
+        id: fileDialog
+        title: "Open a document"
+        nameFilters: [
+            "Readable documents (*.epub *.docx *.txt *.md *.html *.htm)",
+            "EPUB books (*.epub)",
+            "Word documents (*.docx)",
+            "Text files (*.txt *.md)",
+            "Web pages (*.html *.htm)",
+            "All files (*)"
+        ]
+        onAccepted: applicationWindow().ingestSharedText(selectedFile.toString())
+    }
 
     Kirigami.PlaceholderMessage {
         anchors.centerIn: parent

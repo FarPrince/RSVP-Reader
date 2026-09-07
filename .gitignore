@@ -8,7 +8,7 @@ android/.kotlin/
 .idea/
 
 # KDE / CMake
-kde/build/
+kde/build*/
 
 # OS cruft
 .DS_Store

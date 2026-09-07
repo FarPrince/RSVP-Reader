@@ -5,6 +5,8 @@
 #include <QSet>
 #include <QVector>
 
+#include "HtmlText.h"
+
 namespace {
 
 constexpr int kMinParagraphLength = 20;
@@ -29,27 +31,6 @@ const QSet<QString> &containerTags()
     return tags;
 }
 
-QString stripTags(const QString &htmlFragment)
-{
-    static const QRegularExpression tagRe(QStringLiteral("<[^>]*>"));
-    QString result = htmlFragment;
-    result.remove(tagRe);
-    return result;
-}
-
-QString decodeEntities(const QString &input)
-{
-    QString s = input;
-    s.replace(QStringLiteral("&nbsp;"), QStringLiteral(" "));
-    s.replace(QStringLiteral("&amp;"), QStringLiteral("&"));
-    s.replace(QStringLiteral("&lt;"), QStringLiteral("<"));
-    s.replace(QStringLiteral("&gt;"), QStringLiteral(">"));
-    s.replace(QStringLiteral("&quot;"), QStringLiteral("\""));
-    s.replace(QStringLiteral("&#39;"), QStringLiteral("'"));
-    s.replace(QStringLiteral("&apos;"), QStringLiteral("'"));
-    return s;
-}
-
 QString extractTitle(const QString &html)
 {
     static const QRegularExpression titleRe(
@@ -59,7 +40,7 @@ QString extractTitle(const QString &html)
     if (!match.hasMatch()) {
         return QString();
     }
-    return decodeEntities(stripTags(match.captured(1))).trimmed();
+    return HtmlText::decodeEntities(HtmlText::stripTags(match.captured(1))).trimmed();
 }
 
 struct ParagraphInfo {
@@ -129,7 +110,7 @@ ExtractedArticle extract(const QString &html)
                 const QString inner = (closeIdx >= 0) ? html.mid(pos, closeIdx - pos) : html.mid(pos);
                 pos = (closeIdx >= 0) ? closeIdx + 4 : n;
 
-                const QString text = decodeEntities(stripTags(inner)).simplified();
+                const QString text = HtmlText::decodeEntities(HtmlText::stripTags(inner)).simplified();
                 if (text.length() >= kMinParagraphLength) {
                     const int containerId = containerStack.last();
                     paragraphs.append({text, containerId});
@@ -171,7 +152,7 @@ ExtractedArticle extract(const QString &html)
         bodyText = allParts.join(QStringLiteral("\n\n"));
     }
     if (bodyText.trimmed().isEmpty()) {
-        bodyText = decodeEntities(stripTags(html)).simplified();
+        bodyText = HtmlText::decodeEntities(HtmlText::stripTags(html)).simplified();
     }
 
     return {title, bodyText};

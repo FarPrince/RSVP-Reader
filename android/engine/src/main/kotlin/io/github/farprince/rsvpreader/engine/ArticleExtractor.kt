@@ -1,16 +1,23 @@
 package io.github.farprince.rsvpreader.engine
 
+import net.dankito.readability4j.Readability4J
+import net.dankito.readability4j.model.ReadabilityOptions
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 
 data class ExtractedArticle(val title: String, val text: String)
 
 /**
- * Heuristic "readability" extraction: NOT a full port of Mozilla Readability.
- * It strips obvious chrome (nav/scripts/ads-ish containers) and then picks the
- * single container whose direct `<p>` children carry the most text, on the
- * assumption that's the article body. Good enough for most article pages;
- * expected to occasionally mis-pick on unusual layouts.
+ * Article extraction from raw HTML.
+ *
+ * The primary path is [Readability4J] -- a faithful Kotlin port of Mozilla's
+ * Readability.js (Firefox Reader View). Its cleaned article HTML is flattened
+ * to `\n\n`-separated paragraphs via [htmlToPlainText] so the tokenizer keeps
+ * its paragraph pauses.
+ *
+ * If Readability4J returns nothing usable (very short pages, unusual markup),
+ * this falls back to [extractHeuristically]: strip obvious chrome, then pick
+ * the container whose `<p>` children carry the most text.
  */
 object ArticleExtractor {
 
@@ -22,7 +29,34 @@ object ArticleExtractor {
 
     private const val MIN_PARAGRAPH_LENGTH = 20
 
+    // Readability4J's default char threshold (500) makes it discard a short but
+    // perfectly good article body and fall into a degenerate retry that can grab
+    // a sidebar instead. Lower it; genuinely short pages still hit the heuristic.
+    private val readabilityOptions = ReadabilityOptions(
+        ReadabilityOptions.DEFAULT_MAX_ELEMS_TO_PARSE,
+        ReadabilityOptions.DEFAULT_N_TOP_CANDIDATES,
+        50,
+        emptyList(),
+    )
+
     fun extract(html: String, baseUri: String = ""): ExtractedArticle {
+        val uri = baseUri.ifBlank { "https://example.invalid/" }
+        val article = runCatching { Readability4J(uri, html, readabilityOptions).parse() }.getOrNull()
+
+        val readableHtml = article?.content
+        if (!readableHtml.isNullOrBlank()) {
+            val text = htmlToPlainText(readableHtml).trim()
+            if (text.isNotBlank()) {
+                val title = article.title?.takeIf { it.isNotBlank() }
+                    ?: runCatching { Jsoup.parse(html).title() }.getOrNull().orEmpty()
+                return ExtractedArticle(title = title, text = text)
+            }
+        }
+
+        return extractHeuristically(html, baseUri)
+    }
+
+    private fun extractHeuristically(html: String, baseUri: String): ExtractedArticle {
         val document = if (baseUri.isNotBlank()) Jsoup.parse(html, baseUri) else Jsoup.parse(html)
         document.select(stripSelectors).remove()
 

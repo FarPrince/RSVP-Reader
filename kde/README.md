@@ -11,25 +11,43 @@ custom theme code to keep in sync with Plasma.
 - ORP (Optimal Recognition Point) pivot-letter highlighting.
 - Font family/size settings.
 - A reading library/history backed by SQLite, with resume-from-where-you-left-off.
-- Heuristic article extraction when you give it a URL (strips nav/ads,
-  guesses the main body text — not a full Readability port).
-- Paste text, drag a link or text onto the window, `rsvp-reader some-text-or-url`
-  from the CLI, or "Open With → RSVP Reader" on a `.txt` file from Dolphin —
-  a second launch forwards its argument to the already-running window instead
-  of opening a duplicate.
+- Article extraction when you give it a URL: the bundled
+  [`readeck/go-readability`](https://codeberg.org/readeck/go-readability)
+  CLI (a line-by-line port of Mozilla's Readability.js, built from source at
+  build time) runs first, with the hand-rolled C++ heuristic as the
+  fallback. Toggle in Settings → "Use go-readability for web articles".
+- **EPUB and DOCX files**: `rsvp-reader book.epub`, "Open With → RSVP
+  Reader" from Dolphin, the in-app "Open file…" button, or drag one onto
+  the window. Both are unzipped (vendored miniz) and flattened to
+  paragraphs with `QXmlStreamReader` — no ebook library, and the core stays
+  KF6-free.
+- Paste text, drag a link/text/file onto the window, or
+  `rsvp-reader some-text-or-url-or-file` from the CLI — a second launch
+  forwards its argument to the already-running window instead of opening a
+  duplicate. (Passing a plain file path now reads the *file*; it previously
+  tokenised the path string.)
 - A Plasma tray icon (Show / Read Clipboard / Quit) and a desktop
   notification when a reading session finishes.
 
 ## Building on Fedora
 
 ```
-sudo dnf install cmake extra-cmake-modules gcc-c++ \
+sudo dnf install cmake extra-cmake-modules gcc-c++ golang \
   qt6-qtbase-devel qt6-qtdeclarative-devel kf6-kirigami-devel
 
 cmake -B build
 cmake --build build -j$(nproc)
 ./build/rsvp-reader
 ```
+
+The build runs `go install
+codeberg.org/readeck/go-readability/v2/cmd/go-readability@latest` once, so a
+**Go toolchain and network access are needed at build time** — the
+resulting binary is static and lands at `build/go-readability`, installed
+to `<prefix>/libexec/rsvp-reader/`. Pin the version with
+`-DGO_READABILITY_VERSION=v2.x.y`, or skip it entirely with
+`-DBUNDLE_GO_READABILITY=OFF` (the app still works, heuristic-only). The
+core-library build (`-DBUILD_QML_UI=OFF`, below) never touches Go.
 
 To install system-wide (binary, `.desktop` launcher, AppStream metadata, icon):
 
@@ -55,7 +73,8 @@ package the real thing on Fedora before trusting it further.
 
 ## Building just the core library + tests (no KDE Frameworks needed)
 
-The RSVP engine, tokenizer, article extractor, settings store, library
+The RSVP engine, tokenizer, article extractor, EPUB/DOCX document
+extractor, `go-readability` subprocess wrapper, settings store, library
 model, single-instance guard, and notification helper depend only on Qt6
 Core/Network/Sql/DBus — not on KDE Frameworks or even QtQml/QtWidgets. This
 is the mode used to develop and unit-test this project in environments
@@ -71,9 +90,12 @@ ctest --test-dir build --output-on-failure
 ```
 
 **This is exactly how this project's own core logic was verified** — the
-`RsvpTokenizer`/`RsvpEngine`/`ArticleExtractor`/`LibraryModel` test suite
-(26 assertions across 4 QtTest executables) passes with `-Wall -Wextra` and
-no warnings. The Kirigami/QML desktop shell (`src/main.cpp`, everything
+`RsvpTokenizer`/`RsvpEngine`/`ArticleExtractor`/`DocumentExtractor`/`LibraryModel`
+test suite (5 QtTest executables) passes with `-Wall -Wextra` and no
+warnings. `DocumentExtractorTest` builds EPUB/DOCX fixtures in memory with
+miniz's ZIP writer and asserts title, spine order, tab/`<br>` handling, and
+clean failure on non-zip / missing-part input. The Kirigami/QML desktop
+shell (`src/main.cpp`, `src/DocumentLoader.*`, everything
 under `qml/`) is written against the current KF6 Kirigami QML API but has
 **not** been build- or run-verified anywhere in this repo's own tooling —
 this sandbox's Ubuntu base only has KF5's Kirigami2 available via apt, not
@@ -88,20 +110,30 @@ part to debug from.
 - `src/` — C++. `RsvpTokenizer`/`RsvpChunk`/`RsvpSettings` are plain
   Qt6-only logic; `RsvpEngine` is the QObject-based stateful player exposed
   to QML; `LibraryModel`, `SettingsStore`, `ArticleExtractor`/`ArticleFetcher`,
-  `SingleInstanceGuard`, `NotificationHelper`, `TrayIcon` round out the
-  platform integration.
+  `HtmlText` (shared HTML→text helpers), `DocumentExtractor` (EPUB/DOCX),
+  `ExternalReadability` (`go-readability` subprocess), `SingleInstanceGuard`,
+  `NotificationHelper`, `TrayIcon` round out the platform integration.
+  `DocumentLoader` (linked into the executable, not the core lib) is the one
+  entry point that classifies raw input — URL, file, or text — and routes it.
+- `src/third_party/` — vendored [miniz](https://github.com/richgel999/miniz)
+  (single-file ZIP reader/writer, MIT), used only by `DocumentExtractor`.
 - `qml/` — Kirigami UI: `Main.qml` (window + navigation + drop handling),
-  `LibraryPage.qml`, `ReaderPage.qml`, `SettingsPage.qml`, `WordDisplay.qml`.
+  `LibraryPage.qml` (+ "Open file…" dialog), `ReaderPage.qml`,
+  `SettingsPage.qml`, `WordDisplay.qml`.
 - `tests/` — QtTest suites for everything in `src/` that doesn't need KF6.
-- `packaging/` — `.desktop` file, AppStream metadata, app icon.
+- `packaging/` — `.desktop` file (with EPUB/DOCX MIME types), AppStream
+  metadata, app icon.
 
 ## Known limitations (by design, documented rather than hidden)
 
-- `ArticleExtractor` is a hand-rolled heuristic HTML scanner (see the doc
-  comment in `src/ArticleExtractor.h`), not a full HTML5 parser or a
-  Mozilla-Readability port. It does not decode numeric HTML entities
+- `ArticleExtractor` (the *fallback* web-article extractor) is a hand-rolled
+  heuristic HTML scanner (see the doc comment in `src/ArticleExtractor.h`),
+  not a full HTML5 parser. It does not decode numeric HTML entities
   (`&#233;`), and it can mis-pick the "main" content block on unusual page
-  layouts.
+  layouts. When `go-readability` builds and runs, it handles the URL path
+  and this is only a safety net; EPUB/DOCX never use it.
+- The bundled `go-readability` version defaults to `@latest` at build time.
+  Pin it (`-DGO_READABILITY_VERSION=v2.x.y`) for reproducible builds.
 - No KDE Purpose share-plugin (would let other Plasma apps' "Share" menu
   target this app directly) — the CLI-arg / drag-and-drop / clipboard paths
   cover the same need with less KDE-specific plumbing. A Purpose plugin is a

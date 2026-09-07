@@ -18,18 +18,32 @@ Kirigami.ApplicationWindow {
         pageStack.push(settingsPageComponent)
     }
 
+    // Hand any raw input -- a URL, a file path/URL, or a block of text -- to the
+    // C++ DocumentLoader, which works out what it is and emits succeeded()/failed().
     function ingestSharedText(rawText) {
         const trimmed = rawText.trim()
         if (trimmed.length === 0) {
             return
         }
-        const urlPattern = /^https?:\/\/\S+$/i
-        if (urlPattern.test(trimmed)) {
-            articleFetcher.fetch(trimmed)
-        } else {
-            libraryModel.addSession("Shared text", trimmed, "")
-            rsvpEngine.loadText(trimmed)
+        documentLoader.open(trimmed)
+    }
+
+    function acceptArticle(title, text, sourceUrl) {
+        if (!text || text.trim().length === 0) {
+            root.showError("Nothing readable in that document.")
+            return
         }
+        const src = sourceUrl ? sourceUrl.toString() : ""
+        const shownTitle = title && title.length > 0
+            ? title
+            : (src.length > 0 ? src : "Shared text")
+        libraryModel.addSession(shownTitle, text, src)
+        rsvpEngine.loadText(text)
+    }
+
+    function showError(message) {
+        console.warn("RSVP Reader:", message)
+        root.showPassiveNotification(message)
     }
 
     Component {
@@ -57,24 +71,33 @@ Kirigami.ApplicationWindow {
     Connections {
         target: articleFetcher
         function onSucceeded(title, text, sourceUrl) {
-            libraryModel.addSession(title.length > 0 ? title : sourceUrl.toString(), text, sourceUrl.toString())
-            rsvpEngine.loadText(text)
+            root.acceptArticle(title, text, sourceUrl)
         }
         function onFailed(errorMessage) {
-            console.warn("Failed to fetch article:", errorMessage)
+            root.showError("Couldn't fetch article: " + errorMessage)
         }
     }
 
-    // Drag a link or a text selection from the browser (or a .txt file from
-    // Dolphin) onto the window to start reading it.
+    Connections {
+        target: documentLoader
+        function onSucceeded(title, text, sourceUrl) {
+            root.acceptArticle(title, text, sourceUrl)
+        }
+        function onFailed(errorMessage) {
+            root.showError(errorMessage)
+        }
+    }
+
+    // Drag a link, a text selection, or an .epub/.docx/.txt file from Dolphin
+    // onto the window to start reading it.
     DropArea {
         anchors.fill: parent
         keys: ["text/uri-list", "text/plain"]
         onDropped: (drop) => {
             if (drop.hasUrls && drop.urls.length > 0) {
-                root.ingestSharedText(drop.urls[0].toString())
+                documentLoader.open(drop.urls[0].toString())
             } else if (drop.hasText) {
-                root.ingestSharedText(drop.text)
+                documentLoader.open(drop.text)
             }
         }
     }

@@ -9,6 +9,7 @@
 #include <QUrl>
 
 #include "ArticleFetcher.h"
+#include "DocumentLoader.h"
 #include "LibraryModel.h"
 #include "NotificationHelper.h"
 #include "RsvpEngine.h"
@@ -62,6 +63,13 @@ int main(int argc, char *argv[])
     LibraryModel library(dataDir + QStringLiteral("/library.sqlite"), QStringLiteral("primary"));
 
     ArticleFetcher fetcher;
+    fetcher.setUseExternalReadability(settingsStore.useExternalReadability());
+    QObject::connect(&settingsStore, &SettingsStore::changed, &fetcher, [&]() {
+        fetcher.setUseExternalReadability(settingsStore.useExternalReadability());
+    });
+
+    DocumentLoader documentLoader(&fetcher);
+
     NotificationHelper notifications;
     TrayIcon tray;
 
@@ -70,13 +78,14 @@ int main(int argc, char *argv[])
     qmlEngine.rootContext()->setContextProperty(QStringLiteral("settingsStore"), &settingsStore);
     qmlEngine.rootContext()->setContextProperty(QStringLiteral("libraryModel"), &library);
     qmlEngine.rootContext()->setContextProperty(QStringLiteral("articleFetcher"), &fetcher);
+    qmlEngine.rootContext()->setContextProperty(QStringLiteral("documentLoader"), &documentLoader);
     qmlEngine.rootContext()->setContextProperty(QStringLiteral("notificationHelper"), &notifications);
 
     QObject::connect(&tray, &TrayIcon::quitRequested, &app, &QApplication::quit);
     QObject::connect(&tray, &TrayIcon::readClipboardRequested, [&]() {
         const QString text = QGuiApplication::clipboard()->text();
         if (!text.isEmpty()) {
-            engine.loadText(text);
+            documentLoader.open(text);
         }
     });
     QObject::connect(&tray, &TrayIcon::showRequested, &qmlEngine, [&qmlEngine]() {
@@ -87,9 +96,9 @@ int main(int argc, char *argv[])
         }
     });
 
-    QObject::connect(&guard, &SingleInstanceGuard::messageReceived, &engine, [&](const QString &message) {
+    QObject::connect(&guard, &SingleInstanceGuard::messageReceived, &documentLoader, [&](const QString &message) {
         if (!message.isEmpty()) {
-            engine.loadText(message);
+            documentLoader.open(message);
         }
     });
 
@@ -105,7 +114,7 @@ int main(int argc, char *argv[])
     }
 
     if (!initialArg.isEmpty()) {
-        engine.loadText(initialArg);
+        documentLoader.open(initialArg);
     }
 
     return app.exec();

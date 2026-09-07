@@ -17,10 +17,16 @@ public:
 
     Q_INVOKABLE void fetch(const QUrl &url);
 
+    /** When true (the default), fetch() runs the response through the bundled
+     *  go-readability CLI first and only falls back to the in-tree heuristic
+     *  ArticleExtractor if that fails. Wired to SettingsStore in main(). */
+    void setUseExternalReadability(bool enabled) { m_useExternalReadability = enabled; }
+
 signals:
     void succeeded(const QString &title, const QString &text, const QUrl &sourceUrl);
     void failed(const QString &errorMessage);
 
 private:
     QNetworkAccessManager m_manager;
+    bool m_useExternalReadability = true;
 };

@@ -1,15 +1,22 @@
 package io.github.farprince.rsvpreader.ui
 
 import android.app.Application
+import android.content.ContentResolver
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.util.Patterns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.farprince.rsvpreader.RsvpReaderApp
+import io.github.farprince.rsvpreader.engine.ArticleExtractor
+import io.github.farprince.rsvpreader.engine.DocumentExtractor
+import io.github.farprince.rsvpreader.engine.ExtractedArticle
 import io.github.farprince.rsvpreader.engine.ReadingSession
 import io.github.farprince.rsvpreader.engine.RsvpChunk
 import io.github.farprince.rsvpreader.engine.RsvpEngine
 import io.github.farprince.rsvpreader.engine.RsvpSettings
 import io.github.farprince.rsvpreader.engine.RsvpTokenizer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -19,6 +26,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+internal const val EPUB_MIME = "application/epub+zip"
+internal const val DOCX_MIME =
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 data class ReaderUiState(
     val title: String = "",
@@ -63,6 +75,65 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             loadText(title = "Shared text", text = trimmed)
         }
+    }
+
+    /**
+     * Entry point for a file: a `content://`/`file://` [Uri] from "Open with",
+     * the in-app picker, or a shared `EXTRA_STREAM`. Dispatches on MIME
+     * type / extension to the EPUB, DOCX, HTML, or plain-text path off the main
+     * thread, then hands the result to [loadText].
+     */
+    fun ingestUri(uri: Uri, displayName: String? = null) {
+        _uiState.value = _uiState.value.copy(isLoading = true, loadError = null)
+        viewModelScope.launch {
+            val resolver = getApplication<Application>().contentResolver
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val name = displayName ?: queryDisplayName(resolver, uri)
+                    val fallbackTitle = name?.substringBeforeLast('.')?.takeIf { it.isNotBlank() } ?: "Document"
+                    val mime = resolver.getType(uri)
+                    val lower = (name ?: uri.lastPathSegment.orEmpty()).lowercase()
+
+                    val article = when {
+                        mime == EPUB_MIME || lower.endsWith(".epub") ->
+                            resolver.openInputStream(uri).use {
+                                DocumentExtractor.extractEpub(checkNotNull(it) { "Could not open $uri" })
+                            }
+                        mime == DOCX_MIME || lower.endsWith(".docx") ->
+                            resolver.openInputStream(uri).use {
+                                DocumentExtractor.extractDocx(checkNotNull(it) { "Could not open $uri" })
+                            }
+                        mime == "text/html" || lower.endsWith(".html") || lower.endsWith(".htm") -> {
+                            val html = readText(resolver, uri)
+                            ArticleExtractor.extract(html)
+                        }
+                        else -> ExtractedArticle(title = fallbackTitle, text = readText(resolver, uri))
+                    }
+                    ExtractedArticle(article.title.ifBlank { fallbackTitle }, article.text)
+                }
+            }.onSuccess {
+                loadText(title = it.title, text = it.text, sourceUrl = uri.toString())
+            }.onFailure {
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    loadError = it.message ?: "Couldn't open that document",
+                )
+            }
+        }
+    }
+
+    private fun readText(resolver: ContentResolver, uri: Uri): String =
+        resolver.openInputStream(uri).use {
+            checkNotNull(it) { "Could not open $uri" }.bufferedReader().readText()
+        }
+
+    private fun queryDisplayName(resolver: ContentResolver, uri: Uri): String? {
+        if (uri.scheme == ContentResolver.SCHEME_FILE) return uri.lastPathSegment
+        return runCatching {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+        }.getOrNull()
     }
 
     fun loadFromUrl(url: String) {

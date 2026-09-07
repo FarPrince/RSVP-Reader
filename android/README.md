@@ -11,8 +11,14 @@ An RSVP (speed-reading) app in Kotlin + Jetpack Compose, styled with
 - Font family/size and light/dark/system theme, with Material You dynamic
   color on Android 12+.
 - A reading library/history (Room), with resume-from-where-you-left-off.
-- Heuristic article extraction when the shared content is a URL (strips
-  nav/ads, guesses the main body text — not a full Readability port).
+- Article extraction when the shared content is a URL, via
+  [Readability4J](https://github.com/dankito/Readability4J) — a faithful
+  Kotlin port of Mozilla's Readability.js — with the old hand-rolled
+  jsoup heuristic kept as a fallback.
+- **EPUB and DOCX files**: "Open with → RSVP Reader" from a file manager
+  (`ACTION_VIEW`), the in-app file button, or share a file into the app
+  (`ACTION_SEND` + `EXTRA_STREAM`). Both formats are unzipped and flattened
+  to paragraphs with `java.util.zip` + jsoup — no ebook library.
 - **Sharesheet integration**: share a link or selected text from any app
   (browser, etc.) into RSVP Reader via `ACTION_SEND`, or select text
   anywhere and pick "RSVP Reader" from the text-selection toolbar
@@ -24,11 +30,12 @@ An RSVP (speed-reading) app in Kotlin + Jetpack Compose, styled with
 android/
   settings.gradle.kts     includeBuild("engine"), include(":app")
   engine/                 plain Kotlin/JVM module: the RSVP engine, tokenizer,
-                           article extraction, settings/session models.
+                           URL article extraction (Readability4J), EPUB/DOCX
+                           document extraction, settings/session models.
                            No Android dependency at all.
   app/                    the actual Android app: Compose UI, Room, DataStore,
-                           the manifest with the sharesheet/process-text
-                           intent filters, depends on `engine`.
+                           the manifest with the sharesheet / process-text /
+                           VIEW (.epub/.docx) intent filters, depends on `engine`.
 ```
 
 `engine` is a separate composite Gradle build specifically so it (and only
@@ -65,9 +72,14 @@ Jsoup, OkHttp, JUnit 5, all resolved from Maven Central + the Gradle Plugin
 Portal) with no Android dependency:
 
 ```
-cd android/engine
-gradle test     # 26 assertions across 3 test classes, all passing
+cd android
+./gradlew :engine:test     # RSVP engine, tokenizer, article + document extraction
 ```
+
+The `DocumentExtractor` tests build EPUB/DOCX fixtures in memory with
+`ZipOutputStream` and assert title, body text, spine order, surviving
+paragraph breaks, and clean failure on non-zip / missing-part input. The
+`ArticleExtractor` tests run against the Readability4J-backed `extract()`.
 
 **The `:app` module (the actual Android app — Compose UI, Room, DataStore,
 the manifest) has not been compiled in this environment.** Android's own
