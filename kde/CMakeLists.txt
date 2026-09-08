@@ -139,6 +139,7 @@ if(BUILD_QML_UI)
             qml/LibraryPage.qml
             qml/SettingsPage.qml
             qml/WordDisplay.qml
+            qml/FocusFrame.qml
     )
 
     install(TARGETS rsvp-reader DESTINATION ${CMAKE_INSTALL_BINDIR})
@@ -185,6 +186,7 @@ if(BUILD_TESTING_RSVP)
     foreach(test_name IN ITEMS
         RsvpTokenizerTest
         RsvpEngineTest
+        RsvpMetricsTest
         ArticleExtractorTest
         DocumentExtractorTest
         LibraryModelTest

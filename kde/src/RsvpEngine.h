@@ -25,6 +25,11 @@ class RsvpEngine : public QObject
     Q_PROPERTY(bool isFinished READ isFinished NOTIFY chunkChanged)
     Q_PROPERTY(float progress READ progress NOTIFY chunkChanged)
     Q_PROPERTY(qint64 remainingMillis READ remainingMillis NOTIFY chunkChanged)
+    Q_PROPERTY(int currentIndex READ currentIndex NOTIFY chunkChanged)
+    Q_PROPERTY(int chunkCount READ size NOTIFY chunkChanged)
+    Q_PROPERTY(int wordsRemaining READ wordsRemaining NOTIFY chunkChanged)
+    Q_PROPERTY(int totalWords READ totalWords NOTIFY chunkChanged)
+    Q_PROPERTY(QString trailingContext READ trailingContext NOTIFY chunkChanged)
     Q_PROPERTY(int wordsPerMinute READ wordsPerMinute WRITE setWordsPerMinute NOTIFY settingsChanged)
     Q_PROPERTY(int chunkSize READ chunkSize WRITE setChunkSize NOTIFY settingsChanged)
     Q_PROPERTY(double sentenceEndPauseMultiplier READ sentenceEndPauseMultiplier WRITE setSentenceEndPauseMultiplier NOTIFY settingsChanged)
@@ -59,6 +64,16 @@ public:
     qint64 remainingMillis() const;
     int currentIndex() const { return m_currentIndex; }
     int size() const { return m_chunks.size(); }
+
+    /** Words from the current chunk to the end (Σ wordCount). 0 once finished. */
+    int wordsRemaining() const;
+    /** Total words across the whole loaded text. */
+    int totalWords() const;
+    /** The text that follows the current chunk, up to (and including) the next
+     *  sentence/paragraph end or `kTrailingContextMaxChars`, whichever comes
+     *  first. Empty when the current chunk itself ends a sentence or the text
+     *  is finished. The reader shows this dimmed after the flashed word. */
+    QString trailingContext() const;
 
     int wordsPerMinute() const { return m_settings.wordsPerMinute; }
     void setWordsPerMinute(int value);

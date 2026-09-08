@@ -14,6 +14,9 @@ class SettingsStore : public QObject
     Q_PROPERTY(int fontSizeSp READ fontSizeSp WRITE setFontSizeSp NOTIFY changed)
     Q_PROPERTY(bool highlightOrp READ highlightOrp WRITE setHighlightOrp NOTIFY changed)
     Q_PROPERTY(bool useExternalReadability READ useExternalReadability WRITE setUseExternalReadability NOTIFY changed)
+    Q_PROPERTY(double pivotFraction READ pivotFraction WRITE setPivotFraction NOTIFY changed)
+    Q_PROPERTY(double readerVerticalFraction READ readerVerticalFraction WRITE setReaderVerticalFraction NOTIFY changed)
+    Q_PROPERTY(bool anchorFirstLetter READ anchorFirstLetter WRITE setAnchorFirstLetter NOTIFY changed)
 
 public:
     /** `filePath` is an explicit INI file path (not QSettings' app-name-derived
@@ -34,6 +37,20 @@ public:
 
     bool useExternalReadability() const;
     void setUseExternalReadability(bool value);
+
+    /** Fixed letter's x as a fraction of the reader band width (0.15–0.6). */
+    double pivotFraction() const;
+    void setPivotFraction(double value);
+
+    /** Word centre's y as a fraction of the reader band height: 0 = top,
+     *  0.5 = centred, 1 = bottom. */
+    double readerVerticalFraction() const;
+    void setReaderVerticalFraction(double value);
+
+    /** Pin (and highlight) the word's first letter at the fixed column instead
+     *  of its ORP pivot letter. */
+    bool anchorFirstLetter() const;
+    void setAnchorFirstLetter(bool value);
 
 signals:
     void changed();

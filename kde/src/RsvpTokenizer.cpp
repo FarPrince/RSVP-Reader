@@ -90,10 +90,12 @@ QList<RsvpChunk> tokenize(const QString &text, const RsvpSettings &settings)
             while (!trimmedLast.isEmpty() && trimmedLast.back().isSpace()) {
                 trimmedLast.chop(1);
             }
+            bool endsSentence = false;
             if (!trimmedLast.isEmpty()) {
                 const QChar trailingChar = trimmedLast.back();
                 if (isSentenceEndChar(trailingChar)) {
                     delayMillis *= settings.sentenceEndPauseMultiplier;
+                    endsSentence = true;
                 } else if (isSoftPauseChar(trailingChar)) {
                     delayMillis *= settings.commaPauseMultiplier;
                 }
@@ -113,9 +115,13 @@ QList<RsvpChunk> tokenize(const QString &text, const RsvpSettings &settings)
 
             RsvpChunk chunk;
             chunk.displayText = displayText;
-            chunk.orpIndex = computeOrpIndex(displayText);
+            // Pivot on the first word of the group, not the whole joined chunk:
+            // a fixed on-screen pivot column reads best when it tracks the start
+            // of a multi-word flash rather than drifting into the middle of it.
+            chunk.orpIndex = computeOrpIndex(group.first());
             chunk.delayMillis = std::max<qint64>(1, static_cast<qint64>(delayMillis));
             chunk.isParagraphEnd = isLastGroupInParagraph;
+            chunk.isSentenceEnd = endsSentence;
             chunk.wordStart = globalWordIndex;
             chunk.wordCount = group.size();
             chunks.append(chunk);

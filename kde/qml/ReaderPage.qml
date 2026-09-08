@@ -26,30 +26,51 @@ Kirigami.Page {
         anchors.fill: parent
         spacing: Kirigami.Units.largeSpacing
 
-        Controls.ProgressBar {
-            Layout.fillWidth: true
-            from: 0
-            to: 1
-            value: rsvpEngine.progress
-        }
-
         Item {
+            id: band
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.minimumHeight: Kirigami.Units.gridUnit * 8
+            clip: true
+
+            readonly property real pivotX: width * settingsStore.pivotFraction
+            // readerVerticalFraction: 0 = word at the top, 0.5 = centred, 1 = bottom.
+            // Kept clear of the edges by half the word height plus a margin, so
+            // 0 and 1 still show the whole word.
+            readonly property real wordCenterY: {
+                const f = Math.max(0, Math.min(1, settingsStore.readerVerticalFraction));
+                const lo = wordDisplay.wordHeight / 2 + Kirigami.Units.gridUnit;
+                const hi = height - wordDisplay.wordHeight / 2 - Kirigami.Units.gridUnit;
+                return hi > lo ? lo + (hi - lo) * f : height / 2;
+            }
 
             MouseArea {
                 anchors.fill: parent
                 onClicked: rsvpEngine.togglePlayPause()
             }
 
+            FocusFrame {
+                anchors.fill: parent
+                visible: !rsvpEngine.isFinished
+                pivotX: band.pivotX
+                wordCenterY: band.wordCenterY
+                wordHeight: wordDisplay.wordHeight
+                progress: rsvpEngine.progress
+            }
+
             WordDisplay {
-                anchors.centerIn: parent
+                id: wordDisplay
+                anchors.fill: parent
                 visible: !rsvpEngine.isFinished
                 text: rsvpEngine.currentText
                 orpIndex: rsvpEngine.orpIndex
                 highlightOrp: settingsStore.highlightOrp
+                anchorFirstLetter: settingsStore.anchorFirstLetter
                 fontFamily: settingsStore.fontFamily
                 fontSizePx: settingsStore.fontSizeSp
+                pivotColumnX: band.pivotX
+                wordCenterY: band.wordCenterY
+                trailingText: rsvpEngine.trailingContext
             }
 
             Kirigami.Heading {
@@ -66,8 +87,8 @@ Kirigami.Page {
 
         Controls.Label {
             Layout.alignment: Qt.AlignHCenter
-            text: page._remainingLabel()
             opacity: 0.7
+            text: page._remainingLabel() + "   •   " + rsvpEngine.wordsRemaining + " words left"
         }
 
         RowLayout {

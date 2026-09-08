@@ -13,6 +13,9 @@ struct RsvpChunk {
     int orpIndex = 0;
     qint64 delayMillis = 0;
     bool isParagraphEnd = false;
+    /** The chunk's last non-space character is `.`, `!`, or `?`. Used to cut
+     *  off the reader's dimmed trailing-context preview at sentence ends. */
+    bool isSentenceEnd = false;
     int wordStart = 0;
     int wordCount = 0;
 };

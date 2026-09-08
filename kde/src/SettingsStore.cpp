@@ -80,3 +80,42 @@ void SettingsStore::setUseExternalReadability(bool value)
     m_settings.setValue(QStringLiteral("useExternalReadability"), value);
     emit changed();
 }
+
+double SettingsStore::pivotFraction() const
+{
+    return m_settings.value(QStringLiteral("pivotFraction"), 0.35).toDouble();
+}
+
+void SettingsStore::setPivotFraction(double value)
+{
+    if (qAbs(pivotFraction() - value) < 1e-6) {
+        return;
+    }
+    m_settings.setValue(QStringLiteral("pivotFraction"), value);
+    emit changed();
+}
+
+double SettingsStore::readerVerticalFraction() const
+{
+    return m_settings.value(QStringLiteral("readerVerticalFraction"), 0.5).toDouble();
+}
+
+void SettingsStore::setReaderVerticalFraction(double value)
+{
+    if (qAbs(readerVerticalFraction() - value) < 1e-6) {
+        return;
+    }
+    m_settings.setValue(QStringLiteral("readerVerticalFraction"), value);
+    emit changed();
+}
+
+bool SettingsStore::anchorFirstLetter() const
+{
+    return m_settings.value(QStringLiteral("anchorFirstLetter"), false).toBool();
+}
+
+void SettingsStore::setAnchorFirstLetter(bool value)
+{
+    m_settings.setValue(QStringLiteral("anchorFirstLetter"), value);
+    emit changed();
+}

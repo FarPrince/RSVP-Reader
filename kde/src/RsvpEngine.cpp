@@ -4,6 +4,12 @@
 
 #include "RsvpTokenizer.h"
 
+namespace {
+// Upper bound on the dimmed trailing-context preview, in characters. Keeps the
+// reader from rendering a whole long sentence after the flashed word.
+constexpr int kTrailingContextMaxChars = 90;
+} // namespace
+
 RsvpEngine::RsvpEngine(QObject *parent)
     : QObject(parent)
 {
@@ -159,6 +165,49 @@ qint64 RsvpEngine::remainingMillis() const
         total += m_chunks.at(i).delayMillis;
     }
     return total;
+}
+
+int RsvpEngine::wordsRemaining() const
+{
+    int total = 0;
+    for (int i = std::max(0, m_currentIndex); i < m_chunks.size(); ++i) {
+        total += m_chunks.at(i).wordCount;
+    }
+    return total;
+}
+
+int RsvpEngine::totalWords() const
+{
+    if (m_chunks.isEmpty()) {
+        return 0;
+    }
+    const RsvpChunk &last = m_chunks.last();
+    return last.wordStart + last.wordCount;
+}
+
+QString RsvpEngine::trailingContext() const
+{
+    if (m_currentIndex < 0 || m_currentIndex >= m_chunks.size()) {
+        return QString();
+    }
+    // Nothing to preview if the flashed chunk already closes a sentence or
+    // paragraph -- the next words belong to a new thought.
+    if (m_chunks.at(m_currentIndex).isSentenceEnd || m_chunks.at(m_currentIndex).isParagraphEnd) {
+        return QString();
+    }
+
+    QString context;
+    for (int i = m_currentIndex + 1; i < m_chunks.size(); ++i) {
+        const RsvpChunk &chunk = m_chunks.at(i);
+        if (!context.isEmpty()) {
+            context += QLatin1Char(' ');
+        }
+        context += chunk.displayText;
+        if (chunk.isSentenceEnd || chunk.isParagraphEnd || context.length() >= kTrailingContextMaxChars) {
+            break;
+        }
+    }
+    return context;
 }
 
 void RsvpEngine::setWordsPerMinute(int value)

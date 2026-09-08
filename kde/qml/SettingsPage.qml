@@ -46,9 +46,77 @@ Kirigami.ScrollablePage {
         }
 
         Controls.CheckBox {
-            Kirigami.FormData.label: "Highlight pivot letter (ORP):"
+            Kirigami.FormData.label: "Highlight fixed letter:"
             checked: settingsStore.highlightOrp
             onToggled: settingsStore.highlightOrp = checked
+        }
+
+        Controls.ComboBox {
+            Kirigami.FormData.label: "Hold in place:"
+            model: ["Pivot letter (ORP)", "First letter"]
+            currentIndex: settingsStore.anchorFirstLetter ? 1 : 0
+            onActivated: settingsStore.anchorFirstLetter = (currentIndex === 1)
+        }
+
+        RowLayout {
+            Kirigami.FormData.label: "Pivot column (%):"
+            spacing: Kirigami.Units.largeSpacing
+
+            Controls.Slider {
+                id: pivotSlider
+                Layout.fillWidth: true
+                from: 15
+                to: 60
+                stepSize: 1
+                snapMode: Controls.Slider.SnapAlways
+                value: Math.round(settingsStore.pivotFraction * 100)
+                onMoved: settingsStore.pivotFraction = value / 100
+            }
+            Controls.SpinBox {
+                id: pivotSpin
+                from: 15
+                to: 60
+                value: Math.round(settingsStore.pivotFraction * 100)
+                onValueModified: settingsStore.pivotFraction = value / 100
+            }
+        }
+
+        RowLayout {
+            Kirigami.FormData.label: "Vertical position (%):"
+            spacing: Kirigami.Units.largeSpacing
+
+            Controls.Slider {
+                id: verticalSlider
+                Layout.fillWidth: true
+                from: 0
+                to: 100
+                stepSize: 1
+                snapMode: Controls.Slider.SnapAlways
+                value: Math.round(settingsStore.readerVerticalFraction * 100)
+                onMoved: settingsStore.readerVerticalFraction = value / 100
+            }
+            Controls.SpinBox {
+                id: verticalSpin
+                from: 0
+                to: 100
+                value: Math.round(settingsStore.readerVerticalFraction * 100)
+                onValueModified: settingsStore.readerVerticalFraction = value / 100
+            }
+        }
+
+        // Qt Quick Controls sever a control's `value` binding once it is driven
+        // imperatively (arrow click, drag), so keep the paired slider/spinbox in
+        // step by re-asserting from the store on every change.
+        Connections {
+            target: settingsStore
+            function onChanged() {
+                const p = Math.round(settingsStore.pivotFraction * 100);
+                if (!pivotSlider.pressed && pivotSlider.value !== p) pivotSlider.value = p;
+                if (!pivotSpin.activeFocus && pivotSpin.value !== p) pivotSpin.value = p;
+                const v = Math.round(settingsStore.readerVerticalFraction * 100);
+                if (!verticalSlider.pressed && verticalSlider.value !== v) verticalSlider.value = v;
+                if (!verticalSpin.activeFocus && verticalSpin.value !== v) verticalSpin.value = v;
+            }
         }
 
         Kirigami.Separator {

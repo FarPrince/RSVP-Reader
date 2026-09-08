@@ -105,6 +105,39 @@ private slots:
         QCOMPARE(chunks[2].wordStart, 4);
         QCOMPARE(chunks[2].wordCount, 1);
     }
+
+    void sentenceEndFlagTracksTerminatingPunctuation()
+    {
+        RsvpSettings settings;
+        settings.chunkSize = 1;
+        const auto chunks = RsvpTokenizer::tokenize(QStringLiteral("Hello there. Goodbye now"), settings);
+        QCOMPARE(chunks.size(), 4);
+        QVERIFY(!chunks[0].isSentenceEnd);
+        QVERIFY(chunks[1].isSentenceEnd); // "there."
+        QVERIFY(!chunks[2].isSentenceEnd);
+        QVERIFY(!chunks[3].isSentenceEnd);
+    }
+
+    void questionAndExclamationAlsoEndSentences()
+    {
+        RsvpSettings settings;
+        settings.chunkSize = 1;
+        const auto chunks = RsvpTokenizer::tokenize(QStringLiteral("Really? Wow! ok"), settings);
+        QVERIFY(chunks[0].isSentenceEnd);
+        QVERIFY(chunks[1].isSentenceEnd);
+        QVERIFY(!chunks[2].isSentenceEnd);
+    }
+
+    void multiWordChunkPivotsOnItsFirstWord()
+    {
+        RsvpSettings settings;
+        settings.chunkSize = 3;
+        const auto chunks =
+            RsvpTokenizer::tokenize(QStringLiteral("a characteristic wonderfully odd phrase here"), settings);
+        QCOMPARE(chunks.size(), 2);
+        QCOMPARE(chunks[0].orpIndex, RsvpTokenizer::computeOrpIndex(QStringLiteral("a")));
+        QCOMPARE(chunks[1].orpIndex, RsvpTokenizer::computeOrpIndex(QStringLiteral("odd")));
+    }
 };
 
 QTEST_GUILESS_MAIN(RsvpTokenizerTest)
