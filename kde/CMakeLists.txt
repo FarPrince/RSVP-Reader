@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(rsvpreader VERSION 0.1.1 LANGUAGES CXX C)
+project(rsvpreader VERSION 0.1.2 LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -70,6 +70,13 @@ if(BUILD_QML_UI)
 
     find_package(Qt6 REQUIRED COMPONENTS Widgets Qml Quick)
     find_package(KF6 REQUIRED COMPONENTS Kirigami)
+
+    # QTP0001 NEW: put the compiled-in QML module under qrc:/qt/qml/<URI>, which
+    # is on QML's default import path. With the OLD default (implied by
+    # cmake_minimum_required(3.16)) the module lands at qrc:/io/github/... --
+    # found only via the build-tree qmldir that CMake writes to disk, so an
+    # *installed* binary can't resolve `loadFromModule(...)` and exits -1.
+    qt_policy(SET QTP0001 NEW)
 
     add_library(rsvptray STATIC src/TrayIcon.h src/TrayIcon.cpp)
     target_link_libraries(rsvptray PUBLIC Qt6::Widgets rsvpcore)

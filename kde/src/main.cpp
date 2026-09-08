@@ -30,7 +30,7 @@ int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("RSVP Reader"));
-    app.setApplicationVersion(QStringLiteral("0.1.1"));
+    app.setApplicationVersion(QStringLiteral("0.1.2"));
     app.setOrganizationDomain(QStringLiteral("github.io.farprince"));
     app.setDesktopFileName(QStringLiteral("io.github.farprince.rsvpreader"));
     app.setQuitOnLastWindowClosed(false); // keep running in the tray after the window closes
@@ -106,8 +106,10 @@ int main(int argc, char *argv[])
         notifications.notify(QStringLiteral("RSVP Reader"), QStringLiteral("Finished reading."));
     });
 
-    // loadFromModule (not a hardcoded qrc: path) so this keeps working
-    // regardless of the qt_add_qml_module resource prefix (QTP0001 policy).
+    // loadFromModule (not a hardcoded qrc: path) resolves the QML module by
+    // URI. CMakeLists sets QTP0001 NEW so the compiled-in module lives at
+    // qrc:/qt/qml/<URI>, which is on QML's default import path -- so this works
+    // from an installed binary, not just the build tree.
     qmlEngine.loadFromModule(QStringLiteral("io.github.farprince.rsvpreader"), QStringLiteral("Main"));
     if (qmlEngine.rootObjects().isEmpty()) {
         return -1;

@@ -17,19 +17,23 @@ on a Fedora KDE machine (Qt 6.11, KF6 Kirigami 6.29). The Android app now
 builds a debug APK (AGP 8.11.2, Kotlin 2.2.21, JDK 21) but has not been
 installed or run on a device/emulator.
 
-**EPUB/DOCX + article-extraction work → shipped in `v0.1.1` (Sep 2026)** —
-adds `.epub`/`.docx` ingestion to both apps, in-app file pickers, OS
-file-type association, and upgrades URL extraction (Android → Readability4J
-in-process; KDE → bundled `go-readability` CLI built from source, C++
-heuristic kept as fallback). Verified on the Fedora build box: `./gradlew
-:engine:test` (Android engine, incl. new `DocumentExtractorTest`) green;
-`./gradlew :app:assembleDebug` (versionCode 2 / 0.1.1) + `:app:lintDebug`
-clean (0 errors); KDE full `-DBUILD_QML_UI=ON` build with Go 1.26 present —
-`go install …/go-readability@v2.1.2` runs, `rsvp-reader` + the bundled
-binary build, `ctest` 5/5 green under `-Wall -Wextra`; `cpack -G RPM` →
-`rsvp-reader-0.1.1-1.x86_64.rpm` carrying
-`/usr/libexec/rsvp-reader/go-readability` (verified: CLI smoke-tested,
-`--force --text -` / `--force --metadata -` on stdin produce clean output).
+**EPUB/DOCX + article-extraction work → shipped in `v0.1.2` (Sep 2026;
+`v0.1.1` was pulled — its RPM wouldn't launch when installed, see the
+QTP0001 fix below)** — adds `.epub`/`.docx` ingestion to both apps, in-app
+file pickers, OS file-type association, and upgrades URL extraction
+(Android → Readability4J in-process; KDE → bundled `go-readability` CLI
+built from source, C++ heuristic kept as fallback). Verified on the Fedora
+build box: `./gradlew :engine:test` (Android engine, incl. new
+`DocumentExtractorTest`) green; `./gradlew :app:assembleDebug` (versionCode
+3 / 0.1.2) + `:app:lintDebug` clean (0 errors); KDE full
+`-DBUILD_QML_UI=ON` build with Go 1.26 present — `go install
+…/go-readability@v2.1.2` runs, `rsvp-reader` + the bundled binary build,
+`ctest` 5/5 green under `-Wall -Wextra`; `cpack -G RPM` →
+`rsvp-reader-0.1.2-1.x86_64.rpm` carrying
+`/usr/libexec/rsvp-reader/go-readability`; `DESTDIR=… cmake --install` +
+run from the staged prefix launches (the v0.1.1 failure mode). CLI
+smoke-tested: `--force --text -` / `--force --metadata -` on stdin produce
+clean output.
 **Not** runtime-tested: no Android device; the KDE app wasn't launched or
 Plasma click-tested for the new file/drop/dialog paths (the engine, the
 extractors, and the go-readability subprocess are unit- / CLI-tested, but
@@ -74,10 +78,18 @@ not driven through the GUI).
   `%description` instead of the CPack boilerplate.
 - `kde/src/main.cpp`: load the root QML via
   `qmlEngine.loadFromModule("io.github.farprince.rsvpreader", "Main")`
-  instead of a hardcoded `qrc:/qt/qml/…` path. With this project's
-  `cmake_minimum_required(3.16)` the Qt `QTP0001` policy is OLD, so
-  `qt_add_qml_module` puts resources under `qrc:/io/github/farprince/…`,
-  not `qrc:/qt/qml/…` — the old hardcoded path 404'd and the app exited -1.
+  instead of a hardcoded `qrc:/qt/qml/…` path.
+- `kde/CMakeLists.txt`: `qt_policy(SET QTP0001 NEW)` before
+  `qt_add_qml_module` (v0.1.2). With the OLD default (implied by
+  `cmake_minimum_required(3.16)`) the compiled-in QML module lands at
+  `qrc:/io/github/farprince/…`, which is **not** on QML's default import
+  path — only the build-tree `qmldir` CMake writes to disk made it
+  resolvable, so `./build/rsvp-reader` ran but the **installed** binary
+  exited -1 (`rootObjects().isEmpty()`). NEW relocates it to
+  `qrc:/qt/qml/<URI>`, which is searched, so an installed `rsvp-reader`
+  launches. This is why v0.1.1's RPM was dead on `dnf install`; v0.1.2
+  fixes it. (Verified via `DESTDIR=… cmake --install` + run from the
+  staged prefix; still not launched under a real Plasma session.)
 
 ### Fixes made getting the Android app to build (committed)
 
@@ -158,7 +170,7 @@ keys paragraph pauses off blank lines).
 - `CMakeLists.txt`: `option(BUNDLE_GO_READABILITY ON)` →
   `find_program(go)` (FATAL if missing) + `add_custom_command` running `go
   install …/go-readability@${GO_READABILITY_VERSION}` (default `v2.1.2`,
-  the tag `v0.1.1` shipped with) → `${CMAKE_BINARY_DIR}/go-readability` →
+  the tag `v0.1.2` shipped with) → `${CMAKE_BINARY_DIR}/go-readability` →
   `install(PROGRAMS … libexec/rsvp-reader)`. The Go binary links glibc
   (`libc`/`libresolv` via the `net` package) — already-satisfied deps on
   any Fedora box, but the RPM's autodetected `Requires:` now lists
@@ -228,8 +240,8 @@ cmake --build build -j$(nproc)       # runs `go install …/go-readability@v2.1.
 
 Full build (`-DBUILD_QML_UI=ON`) done with Go present: the custom target
 `go install`s `go-readability@v2.1.2`, `rsvp-reader` + the binary build,
-`ctest` 5/5, `cpack -G RPM` produces `rsvp-reader-0.1.1-1.x86_64.rpm` with
-`/usr/libexec/rsvp-reader/go-readability` inside. Attached to the `v0.1.1`
+`ctest` 5/5, `cpack -G RPM` produces `rsvp-reader-0.1.2-1.x86_64.rpm` with
+`/usr/libexec/rsvp-reader/go-readability` inside. Attached to the `v0.1.2`
 GitHub release. Still to do — **launch it under Plasma and click-test**:
 - Open a news URL: article body is clean (go-readability path). Toggle
   "Use go-readability" off in Settings, reopen → C++ heuristic. Hide
@@ -240,7 +252,7 @@ GitHub release. Still to do — **launch it under Plasma and click-test**:
 - `rsvp-reader /path/to/file.txt` now reads the **file** (regression fix).
 - `-DBUNDLE_GO_READABILITY=OFF` still configures/builds (heuristic-only);
   a missing `go` fails configure with the intended clear message.
-- `sudo dnf install ./rsvp-reader-0.1.1-*.rpm` on a clean box.
+- `sudo dnf install ./rsvp-reader-0.1.2-*.rpm` on a clean box.
 
 Still worth doing (unchanged from before), ideally click-tested under Plasma:
 - Drag a link or some selected text onto the window and it starts reading.
