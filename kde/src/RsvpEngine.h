@@ -35,7 +35,9 @@ class RsvpEngine : public QObject
 public:
     explicit RsvpEngine(QObject *parent = nullptr);
 
-    void loadText(const QString &text);
+    /** Q_INVOKABLE: QML calls this directly (library row click, paste field,
+     *  drag-drop, and the article/EPUB/DOCX ingest path in Main.qml). */
+    Q_INVOKABLE void loadText(const QString &text);
 
     Q_INVOKABLE void play();
     Q_INVOKABLE void pause();

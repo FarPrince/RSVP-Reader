@@ -30,7 +30,7 @@ int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("RSVP Reader"));
-    app.setApplicationVersion(QStringLiteral("0.1.2"));
+    app.setApplicationVersion(QStringLiteral("0.1.3"));
     app.setOrganizationDomain(QStringLiteral("github.io.farprince"));
     app.setDesktopFileName(QStringLiteral("io.github.farprince.rsvpreader"));
     app.setQuitOnLastWindowClosed(false); // keep running in the tray after the window closes

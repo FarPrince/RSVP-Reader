@@ -73,7 +73,12 @@ Kirigami.ScrollablePage {
                 }
             ]
 
-            onClicked: rsvpEngine.loadText(model.text)
+            onClicked: {
+                rsvpEngine.loadText(model.text);
+                if (model.lastChunkIndex > 0) {
+                    rsvpEngine.seekTo(model.lastChunkIndex);
+                }
+            }
         }
     }
 

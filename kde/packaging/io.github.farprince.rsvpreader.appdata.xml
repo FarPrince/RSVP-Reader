@@ -21,9 +21,9 @@
   </provides>
   <content_rating type="oars-1.1" />
   <releases>
-    <release version="0.1.2" date="2026-09-08">
+    <release version="0.1.3" date="2026-09-08">
       <description>
-        <p>Adds EPUB and DOCX file support (Open With, in-app picker, drag-and-drop) and upgrades web-article extraction to the bundled go-readability engine, with the built-in heuristic as a fallback. Fixes the installed binary failing to start because its compiled-in QML module was not on the import path.</p>
+        <p>Adds EPUB and DOCX file support (Open With, in-app picker, drag-and-drop) and upgrades web-article extraction to the bundled go-readability engine, with the built-in heuristic as a fallback. Fixes the installed binary failing to start (compiled-in QML module not on the import path) and opening a library entry or a freshly imported document doing nothing (loadText was not callable from QML).</p>
       </description>
     </release>
     <release version="0.1.0" date="2026-09-06">
