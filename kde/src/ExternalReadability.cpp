@@ -69,7 +69,11 @@ std::optional<ExtractedArticle> run(const QString &html)
 
     const QByteArray htmlBytes = html.toUtf8();
 
-    const auto body = runOnce(binary, {QStringLiteral("--text")}, htmlBytes);
+    // --force: also parse pages that don't pass go-readability's "is this
+    // readerable" pre-check (short blog posts, unusual markup). Without it the
+    // CLI bails on borderline-but-real articles and we drop to the weaker
+    // heuristic; the "might not have article contents" note goes to stderr.
+    const auto body = runOnce(binary, {QStringLiteral("--force"), QStringLiteral("--text")}, htmlBytes);
     if (!body || body->trimmed().isEmpty()) {
         return std::nullopt;
     }
@@ -77,7 +81,8 @@ std::optional<ExtractedArticle> run(const QString &html)
     ExtractedArticle article;
     article.text = body->trimmed();
 
-    if (const auto metadata = runOnce(binary, {QStringLiteral("--metadata")}, htmlBytes)) {
+    if (const auto metadata =
+            runOnce(binary, {QStringLiteral("--force"), QStringLiteral("--metadata")}, htmlBytes)) {
         const QJsonDocument doc = QJsonDocument::fromJson(metadata->toUtf8());
         if (doc.isObject()) {
             article.title = doc.object().value(QStringLiteral("title")).toString();

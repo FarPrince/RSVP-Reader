@@ -41,11 +41,12 @@ cmake --build build -j$(nproc)
 ```
 
 The build runs `go install
-codeberg.org/readeck/go-readability/v2/cmd/go-readability@latest` once, so a
+codeberg.org/readeck/go-readability/v2/cmd/go-readability@v2.1.2` once, so a
 **Go toolchain and network access are needed at build time** — the
-resulting binary is static and lands at `build/go-readability`, installed
-to `<prefix>/libexec/rsvp-reader/`. Pin the version with
-`-DGO_READABILITY_VERSION=v2.x.y`, or skip it entirely with
+resulting binary lands at `build/go-readability`, installed to
+`<prefix>/libexec/rsvp-reader/` (it links glibc, so the RPM gains a
+`libresolv.so.2` require — trivially satisfied). Change the pin with
+`-DGO_READABILITY_VERSION=vX.Y.Z`, or skip the bundle entirely with
 `-DBUNDLE_GO_READABILITY=OFF` (the app still works, heuristic-only). The
 core-library build (`-DBUILD_QML_UI=OFF`, below) never touches Go.
 
@@ -132,8 +133,8 @@ part to debug from.
   (`&#233;`), and it can mis-pick the "main" content block on unusual page
   layouts. When `go-readability` builds and runs, it handles the URL path
   and this is only a safety net; EPUB/DOCX never use it.
-- The bundled `go-readability` version defaults to `@latest` at build time.
-  Pin it (`-DGO_READABILITY_VERSION=v2.x.y`) for reproducible builds.
+- The bundled `go-readability` is pinned to `v2.1.2` in `CMakeLists.txt`
+  (`GO_READABILITY_VERSION`). Bump it deliberately; `@latest` also works.
 - No KDE Purpose share-plugin (would let other Plasma apps' "Share" menu
   target this app directly) — the CLI-arg / drag-and-drop / clipboard paths
   cover the same need with less KDE-specific plumbing. A Purpose plugin is a

@@ -17,19 +17,23 @@ on a Fedora KDE machine (Qt 6.11, KF6 Kirigami 6.29). The Android app now
 builds a debug APK (AGP 8.11.2, Kotlin 2.2.21, JDK 21) but has not been
 installed or run on a device/emulator.
 
-**EPUB/DOCX + article-extraction work (Sep 2026, this branch)** — adds
-`.epub`/`.docx` ingestion to both apps, in-app file pickers, OS file-type
-association, and upgrades URL extraction (Android → Readability4J
+**EPUB/DOCX + article-extraction work → shipped in `v0.1.1` (Sep 2026)** —
+adds `.epub`/`.docx` ingestion to both apps, in-app file pickers, OS
+file-type association, and upgrades URL extraction (Android → Readability4J
 in-process; KDE → bundled `go-readability` CLI built from source, C++
-heuristic kept as fallback). Verified locally: `./gradlew :engine:test`
-(Android engine, incl. new `DocumentExtractorTest`) green; `./gradlew
-:app:assembleDebug` + `:app:lintDebug` clean (0 errors); KDE
-`-DBUILD_QML_UI=OFF` build + `ctest` all 5 suites green under `-Wall
--Wextra`; KDE full `-DBUILD_QML_UI=ON -DBUNDLE_GO_READABILITY=OFF` build
-produces `rsvp-reader`. **Not** verified: the `go-readability` CMake target
-(no Go toolchain on the build box — never actually `go install`ed/run), and
-nothing runtime-tested (no device; no Plasma click-test of the new file
-paths). See "What's left" for the go-readability version pin caveat.
+heuristic kept as fallback). Verified on the Fedora build box: `./gradlew
+:engine:test` (Android engine, incl. new `DocumentExtractorTest`) green;
+`./gradlew :app:assembleDebug` (versionCode 2 / 0.1.1) + `:app:lintDebug`
+clean (0 errors); KDE full `-DBUILD_QML_UI=ON` build with Go 1.26 present —
+`go install …/go-readability@v2.1.2` runs, `rsvp-reader` + the bundled
+binary build, `ctest` 5/5 green under `-Wall -Wextra`; `cpack -G RPM` →
+`rsvp-reader-0.1.1-1.x86_64.rpm` carrying
+`/usr/libexec/rsvp-reader/go-readability` (verified: CLI smoke-tested,
+`--force --text -` / `--force --metadata -` on stdin produce clean output).
+**Not** runtime-tested: no Android device; the KDE app wasn't launched or
+Plasma click-tested for the new file/drop/dialog paths (the engine, the
+extractors, and the go-readability subprocess are unit- / CLI-tested, but
+not driven through the GUI).
 
 - ✅ **Verified — KDE, full app**: `cmake -B build && cmake --build build`
   builds the real Kirigami/QML `rsvp-reader` executable (Fedora 44,
@@ -136,9 +140,12 @@ keys paragraph pauses off blank lines).
   `std::optional<ExtractedArticle>` (+ `QString *error`); miniz +
   `QXmlStreamReader` by local element name.
 - `ExternalReadability.{h,cpp}` — `run(html)` shells out to the bundled
-  `go-readability --text -` / `--metadata -` (10 s timeout, `QProcess`);
-  resolves the binary next to the exe, at `../libexec/rsvp-reader/`, or on
-  PATH; any failure → `std::nullopt`.
+  `go-readability --force --text -` / `--force --metadata -` (10 s timeout,
+  `QProcess`; `--force` so borderline-but-real short articles aren't
+  rejected by the readerable pre-check and dropped to the heuristic; the
+  metadata call returns JSON → `QJsonDocument` → `title`). Resolves the
+  binary next to the exe, at `../libexec/rsvp-reader/`, or on PATH; any
+  failure → `std::nullopt`.
 - `DocumentLoader.{h,cpp}` — **linked into the executable, not rsvpcore.**
   `Q_INVOKABLE void open(QString)` classifies URL / local file / raw text
   and emits `succeeded`/`failed` like `ArticleFetcher`. `main.cpp` routes
@@ -150,8 +157,12 @@ keys paragraph pauses off blank lines).
   true; wired in `main.cpp`, checkbox in `SettingsPage.qml`).
 - `CMakeLists.txt`: `option(BUNDLE_GO_READABILITY ON)` →
   `find_program(go)` (FATAL if missing) + `add_custom_command` running `go
-  install …/go-readability@${GO_READABILITY_VERSION}` (default `latest`) →
-  `${CMAKE_BINARY_DIR}/go-readability` → `install(PROGRAMS … libexec/rsvp-reader)`.
+  install …/go-readability@${GO_READABILITY_VERSION}` (default `v2.1.2`,
+  the tag `v0.1.1` shipped with) → `${CMAKE_BINARY_DIR}/go-readability` →
+  `install(PROGRAMS … libexec/rsvp-reader)`. The Go binary links glibc
+  (`libc`/`libresolv` via the `net` package) — already-satisfied deps on
+  any Fedora box, but the RPM's autodetected `Requires:` now lists
+  `libresolv.so.2`.
   **Deviation from the plan:** the plan called for a pinned
   `third_party/go-readability-build/go.mod`; `go install pkg@version` needs
   no local module, so there's a `GO_READABILITY_VERSION` cache var instead —
@@ -203,25 +214,23 @@ If a dependency needs another bump, the constraint chain is: Room needs
 KSP, KSP tracks Kotlin and currently tops out at `2.2.21-2.0.5`, so the
 app's Kotlin can't move past 2.2.21 until KSP catches up.
 
-### 2. Build & verify the KDE app — ✅ DONE (Fedora 44, Sep 2026); ⚙️ go-readability path UNVERIFIED
+### 2. Build & verify the KDE app — ✅ BUILDS + PACKAGES (Fedora, Go 1.26, Sep 2026); GUI not click-tested
 
 ```
 sudo dnf install cmake extra-cmake-modules gcc-c++ rpm-build golang \
   qt6-qtbase-devel qt6-qtdeclarative-devel kf6-kirigami-devel
 
 cd kde
-cmake -B build                       # add -DGO_READABILITY_VERSION=v2.x.y to pin
-cmake --build build -j$(nproc)       # runs `go install …/go-readability@…` once
+cmake -B build                       # -DGO_READABILITY_VERSION=vX.Y.Z to change the pin
+cmake --build build -j$(nproc)       # runs `go install …/go-readability@v2.1.2` once
 ./build/rsvp-reader
 ```
 
-Original v0.1.0 app builds clean and runs. **The EPUB/DOCX + go-readability
-branch adds a build-time Go step that has not been exercised** (no Go
-toolchain where it was written). On the next Fedora pass, confirm:
-- `golang` present → `build/go-readability` is produced and
-  `sudo cmake --install build` puts it at `/usr/libexec/rsvp-reader/go-readability`.
-- `-DBUNDLE_GO_READABILITY=OFF` still configures/builds (heuristic-only).
-- Missing `go` fails configure with the intended clear message.
+Full build (`-DBUILD_QML_UI=ON`) done with Go present: the custom target
+`go install`s `go-readability@v2.1.2`, `rsvp-reader` + the binary build,
+`ctest` 5/5, `cpack -G RPM` produces `rsvp-reader-0.1.1-1.x86_64.rpm` with
+`/usr/libexec/rsvp-reader/go-readability` inside. Attached to the `v0.1.1`
+GitHub release. Still to do — **launch it under Plasma and click-test**:
 - Open a news URL: article body is clean (go-readability path). Toggle
   "Use go-readability" off in Settings, reopen → C++ heuristic. Hide
   `build/go-readability`, reopen with the toggle on → graceful fallback, no
@@ -229,8 +238,9 @@ toolchain where it was written). On the next Fedora pass, confirm:
 - `rsvp-reader some-book.epub` / `some-doc.docx` start reading; "Open file…"
   dialog and Dolphin "Open With" work; drag an `.epub` onto the window.
 - `rsvp-reader /path/to/file.txt` now reads the **file** (regression fix).
-- `cpack -G RPM`: `rpm -qlp` lists `…/libexec/rsvp-reader/go-readability`;
-  `rpm -qp --requires` unchanged (static Go binary).
+- `-DBUNDLE_GO_READABILITY=OFF` still configures/builds (heuristic-only);
+  a missing `go` fails configure with the intended clear message.
+- `sudo dnf install ./rsvp-reader-0.1.1-*.rpm` on a clean box.
 
 Still worth doing (unchanged from before), ideally click-tested under Plasma:
 - Drag a link or some selected text onto the window and it starts reading.

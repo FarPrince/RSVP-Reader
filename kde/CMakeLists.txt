@@ -98,8 +98,8 @@ if(BUILD_QML_UI)
     # -----------------------------------------------------------------------
     option(BUNDLE_GO_READABILITY "Build and bundle readeck/go-readability for web-article extraction" ON)
     if(BUNDLE_GO_READABILITY)
-        set(GO_READABILITY_VERSION "latest" CACHE STRING
-            "Version of codeberg.org/readeck/go-readability/v2 to bundle (a tag like v2.0.0, or 'latest')")
+        set(GO_READABILITY_VERSION "v2.1.2" CACHE STRING
+            "Version of codeberg.org/readeck/go-readability/v2 to bundle (a tag like v2.1.2, or 'latest')")
         find_program(GO_EXECUTABLE go)
         if(NOT GO_EXECUTABLE)
             message(FATAL_ERROR
