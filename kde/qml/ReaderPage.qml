@@ -53,6 +53,17 @@ Kirigami.Page {
 
     actions: [
         Kirigami.Action {
+            icon.name: "view-table-of-contents-ltr"
+            text: "Chapters"
+            visible: rsvpEngine.chapters.length > 0
+            onTriggered: applicationWindow().openChapters()
+        },
+        Kirigami.Action {
+            icon.name: "view-list-text"
+            text: "Normal view"
+            onTriggered: applicationWindow().openDocumentView()
+        },
+        Kirigami.Action {
             icon.name: page.focusMode ? "view-restore" : "view-fullscreen"
             text: page.focusMode ? "Exit focus mode" : "Focus mode"
             onTriggered: page.focusMode ? page._exitFocusMode() : page._enterFocusMode()
@@ -150,9 +161,19 @@ Kirigami.Page {
 
         Controls.Label {
             Layout.alignment: Qt.AlignHCenter
+            Layout.maximumWidth: parent.width - Kirigami.Units.largeSpacing * 2
+            elide: Text.ElideRight
+            horizontalAlignment: Text.AlignHCenter
             opacity: 0.7
             color: page._fgColor
-            text: page._remainingLabel() + "   •   " + rsvpEngine.wordsRemaining + " words left"
+            text: {
+                const base = page._remainingLabel() + "   •   " + rsvpEngine.wordsRemaining + " words left";
+                const ch = rsvpEngine.chapters;
+                const ci = rsvpEngine.currentChapter;
+                if (ci >= 0 && ci < ch.length && ch[ci].title.length > 0)
+                    return ch[ci].title + "   •   " + base;
+                return base;
+            }
         }
 
         RowLayout {

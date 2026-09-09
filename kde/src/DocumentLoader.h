@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QString>
 #include <QUrl>
+#include <QVariantList>
 
 class ArticleFetcher;
 
@@ -29,12 +30,17 @@ public:
     Q_INVOKABLE void open(const QString &input);
 
 signals:
-    void succeeded(const QString &title, const QString &text, const QUrl &sourceUrl);
+    /** `chapters` is `[{title,startWord}]` (EPUB only; empty otherwise) and
+     *  `startWordIndex` the global word index a fresh open should begin at
+     *  (past EPUB front matter; 0 otherwise). */
+    void succeeded(const QString &title, const QString &text, const QUrl &sourceUrl,
+                   const QVariantList &chapters, int startWordIndex);
     void failed(const QString &errorMessage);
 
 private:
     void openLocalFile(const QString &path);
-    void emitArticle(const QString &title, const QString &text, const QString &fallbackTitle, const QUrl &sourceUrl);
+    void emitArticle(const QString &title, const QString &text, const QString &fallbackTitle,
+                     const QUrl &sourceUrl, const QVariantList &chapters = {}, int startWordIndex = 0);
 
     ArticleFetcher *m_fetcher;
 };

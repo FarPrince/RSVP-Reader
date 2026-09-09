@@ -2,6 +2,9 @@
 
 #include <algorithm>
 
+#include <QRegularExpression>
+#include <QVariantMap>
+
 #include "RsvpTokenizer.h"
 
 namespace {
@@ -24,8 +27,30 @@ RsvpEngine::RsvpEngine(QObject *parent)
 
 void RsvpEngine::loadText(const QString &text)
 {
+    loadDocument(text, {}, 0);
+}
+
+void RsvpEngine::loadDocument(const QString &text, const QVariantList &chapters, int startWordIndex)
+{
     m_sourceText = text;
-    retokenize(false);
+
+    m_chapters.clear();
+    m_chapters.reserve(chapters.size());
+    for (const QVariant &value : chapters) {
+        const QVariantMap map = value.toMap();
+        m_chapters.append(Chapter{
+            map.value(QStringLiteral("title")).toString(),
+            map.value(QStringLiteral("startWord")).toInt(),
+        });
+    }
+
+    retokenize(false); // resets m_currentIndex to 0, emits chunkChanged
+    if (startWordIndex > 0 && !m_chunks.isEmpty()) {
+        m_currentIndex = chunkIndexForWord(startWordIndex);
+        emit chunkChanged();
+    }
+
+    emit chaptersChanged();
     emit textLoaded();
 }
 
@@ -108,6 +133,49 @@ void RsvpEngine::seekTo(int index)
         m_currentIndex = std::clamp(index, 0, static_cast<int>(m_chunks.size()) - 1);
     }
     emit chunkChanged();
+}
+
+int RsvpEngine::chunkIndexForWord(int wordIndex) const
+{
+    if (m_chunks.isEmpty()) {
+        return 0;
+    }
+    // Last chunk whose wordStart <= wordIndex (chunks are in ascending order).
+    int lo = 0;
+    int hi = static_cast<int>(m_chunks.size()) - 1;
+    int result = 0;
+    while (lo <= hi) {
+        const int mid = (lo + hi) / 2;
+        if (m_chunks.at(mid).wordStart <= wordIndex) {
+            result = mid;
+            lo = mid + 1;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    return result;
+}
+
+void RsvpEngine::seekToWord(int wordIndex)
+{
+    seekTo(chunkIndexForWord(wordIndex));
+}
+
+void RsvpEngine::seekToChapter(int chapterIndex)
+{
+    if (chapterIndex < 0 || chapterIndex >= m_chapters.size()) {
+        return;
+    }
+    seekToWord(m_chapters.at(chapterIndex).startWord);
+}
+
+void RsvpEngine::seekToCharOffset(int charOffset)
+{
+    static const QRegularExpression whitespace(QStringLiteral("\\s+"));
+    const int clamped = std::clamp(charOffset, 0, static_cast<int>(m_sourceText.size()));
+    const int wordIndex =
+        static_cast<int>(m_sourceText.left(clamped).split(whitespace, Qt::SkipEmptyParts).size());
+    seekToWord(wordIndex);
 }
 
 void RsvpEngine::advance()
@@ -208,6 +276,64 @@ QString RsvpEngine::trailingContext() const
         }
     }
     return context;
+}
+
+QVariantList RsvpEngine::chaptersVariant() const
+{
+    QVariantList out;
+    out.reserve(m_chapters.size());
+    for (const Chapter &chapter : m_chapters) {
+        out.append(QVariantMap{
+            {QStringLiteral("title"), chapter.title},
+            {QStringLiteral("startWord"), chapter.startWord},
+        });
+    }
+    return out;
+}
+
+int RsvpEngine::currentCharOffset() const
+{
+    if (m_currentIndex < 0 || m_currentIndex >= m_chunks.size()) {
+        return m_currentIndex >= m_chunks.size() && !m_chunks.isEmpty()
+            ? static_cast<int>(m_sourceText.size()) : 0;
+    }
+    const int targetWord = m_chunks.at(m_currentIndex).wordStart;
+    int words = 0;
+    bool inWord = false;
+    for (int i = 0; i < m_sourceText.size(); ++i) {
+        if (m_sourceText.at(i).isSpace()) {
+            inWord = false;
+        } else if (!inWord) {
+            if (words == targetWord) {
+                return i;
+            }
+            ++words;
+            inWord = true;
+        }
+    }
+    return static_cast<int>(m_sourceText.size());
+}
+
+int RsvpEngine::currentChapter() const
+{
+    if (m_chapters.isEmpty()) {
+        return -1;
+    }
+    int word = 0;
+    if (m_currentIndex >= 0 && m_currentIndex < m_chunks.size()) {
+        word = m_chunks.at(m_currentIndex).wordStart;
+    } else if (!m_chunks.isEmpty()) {
+        word = m_chunks.last().wordStart; // finished -- report the final chapter
+    }
+    int index = 0;
+    for (int i = 0; i < m_chapters.size(); ++i) {
+        if (m_chapters.at(i).startWord <= word) {
+            index = i;
+        } else {
+            break;
+        }
+    }
+    return index;
 }
 
 void RsvpEngine::setWordsPerMinute(int value)

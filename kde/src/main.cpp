@@ -173,6 +173,15 @@ int main(int argc, char *argv[])
         if (qEnvironmentVariableIntValue("RSVP_TEST_OPEN_SETTINGS") == 1) {
             QTimer::singleShot(700, win, [win]() { QMetaObject::invokeMethod(win, "openSettings"); });
         }
+        // RSVP_TEST_OPEN_DOCVIEW=1: open the scrollable normal view a moment
+        // after launch (pair with a text/URL argument so there is content).
+        if (qEnvironmentVariableIntValue("RSVP_TEST_OPEN_DOCVIEW") == 1) {
+            QTimer::singleShot(900, win, [win]() { QMetaObject::invokeMethod(win, "openDocumentView"); });
+        }
+        // RSVP_TEST_OPEN_CHAPTERS=1: open the table-of-contents drawer.
+        if (qEnvironmentVariableIntValue("RSVP_TEST_OPEN_CHAPTERS") == 1) {
+            QTimer::singleShot(900, win, [win]() { QMetaObject::invokeMethod(win, "openChapters"); });
+        }
         // RSVP_TEST_FOCUS_CYCLE=1: toggle focus mode on at 2s, off at 5s, quit at 8s,
         // with window-state transitions logged (see uiTestMode in Main.qml).
         if (qEnvironmentVariableIntValue("RSVP_TEST_FOCUS_CYCLE") == 1) {

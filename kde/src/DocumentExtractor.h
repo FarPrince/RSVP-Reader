@@ -4,8 +4,10 @@
 
 #include <QByteArray>
 #include <QString>
+#include <QVector>
 
 #include "ArticleExtractor.h" // ExtractedArticle
+#include "Chapter.h"
 
 /**
  * Pulls readable text out of EPUB and DOCX files. Both formats are ZIP
@@ -19,7 +21,21 @@
  */
 namespace DocumentExtractor {
 
-std::optional<ExtractedArticle> extractEpub(const QByteArray &bytes, QString *error = nullptr);
+/**
+ * Extract an EPUB's readable text.
+ *
+ * The optional trailing out-params (same nullable-pointer convention as
+ * `error`) surface its structure:
+ *  - `chapters` receives one entry per spine document that yielded text, its
+ *    `startWord` a global word index into the returned `text`.
+ *  - `firstRealChapterStartWord` receives the word index of the first entry
+ *    that looks like real body content (front matter -- cover, copyright,
+ *    dedication, a too-short TOC page -- skipped), or 0 if none stands out.
+ */
+std::optional<ExtractedArticle> extractEpub(const QByteArray &bytes,
+                                            QString *error = nullptr,
+                                            QVector<Chapter> *chapters = nullptr,
+                                            int *firstRealChapterStartWord = nullptr);
 std::optional<ExtractedArticle> extractDocx(const QByteArray &bytes, QString *error = nullptr);
 
 } // namespace DocumentExtractor

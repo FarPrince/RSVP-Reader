@@ -2,10 +2,28 @@
 
 #include <QFile>
 #include <QFileInfo>
+#include <QVariantMap>
+#include <QVector>
 
 #include "ArticleExtractor.h"
 #include "ArticleFetcher.h"
+#include "Chapter.h"
 #include "DocumentExtractor.h"
+
+namespace {
+QVariantList chaptersToVariantList(const QVector<Chapter> &chapters)
+{
+    QVariantList out;
+    out.reserve(chapters.size());
+    for (const Chapter &chapter : chapters) {
+        out.append(QVariantMap{
+            {QStringLiteral("title"), chapter.title},
+            {QStringLiteral("startWord"), chapter.startWord},
+        });
+    }
+    return out;
+}
+} // namespace
 
 DocumentLoader::DocumentLoader(ArticleFetcher *fetcher, QObject *parent)
     : QObject(parent)
@@ -43,7 +61,7 @@ void DocumentLoader::open(const QString &input)
     }
 
     // Not a URL, not an existing file: read it as a raw block of text.
-    emit succeeded(QString(), trimmed, QUrl());
+    emit succeeded(QString(), trimmed, QUrl(), {}, 0);
 }
 
 void DocumentLoader::openLocalFile(const QString &path)
@@ -63,8 +81,11 @@ void DocumentLoader::openLocalFile(const QString &path)
 
     if (suffix == QLatin1String("epub")) {
         QString error;
-        if (const auto article = DocumentExtractor::extractEpub(bytes, &error)) {
-            emitArticle(article->title, article->text, fallbackTitle, sourceUrl);
+        QVector<Chapter> chapters;
+        int startWordIndex = 0;
+        if (const auto article = DocumentExtractor::extractEpub(bytes, &error, &chapters, &startWordIndex)) {
+            emitArticle(article->title, article->text, fallbackTitle, sourceUrl,
+                        chaptersToVariantList(chapters), startWordIndex);
         } else {
             emit failed(error.isEmpty() ? tr("Could not read EPUB.") : error);
         }
@@ -88,15 +109,17 @@ void DocumentLoader::openLocalFile(const QString &path)
     }
 
     // .txt, .md, or anything else: treat the bytes as UTF-8 text.
-    emit succeeded(fallbackTitle, QString::fromUtf8(bytes), sourceUrl);
+    emit succeeded(fallbackTitle, QString::fromUtf8(bytes), sourceUrl, {}, 0);
 }
 
 void DocumentLoader::emitArticle(const QString &title, const QString &text,
-                                 const QString &fallbackTitle, const QUrl &sourceUrl)
+                                 const QString &fallbackTitle, const QUrl &sourceUrl,
+                                 const QVariantList &chapters, int startWordIndex)
 {
     if (text.trimmed().isEmpty()) {
         emit failed(tr("No readable text in %1.").arg(fallbackTitle));
         return;
     }
-    emit succeeded(title.trimmed().isEmpty() ? fallbackTitle : title, text, sourceUrl);
+    emit succeeded(title.trimmed().isEmpty() ? fallbackTitle : title, text, sourceUrl,
+                   chapters, startWordIndex);
 }

@@ -31,6 +31,25 @@ const QSet<QString> &dropTags()
     return tags;
 }
 
+/** Value of `attr` in a raw tag body (`img src="x" alt='y'`), quote styles and
+ *  bare values handled; empty if absent. */
+QString attrValue(const QString &rawTag, QLatin1String attr)
+{
+    const QRegularExpression re(
+        QStringLiteral("\\b%1\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'>]+))").arg(attr),
+        QRegularExpression::CaseInsensitiveOption);
+    const auto match = re.match(rawTag);
+    if (!match.hasMatch()) {
+        return {};
+    }
+    for (int group = 1; group <= 3; ++group) {
+        if (!match.captured(group).isNull()) {
+            return match.captured(group);
+        }
+    }
+    return {};
+}
+
 } // namespace
 
 namespace HtmlText {
@@ -56,7 +75,7 @@ QString decodeEntities(const QString &input)
     return s;
 }
 
-QString toPlainText(const QString &html)
+QString toPlainText(const QString &html, QHash<QString, int> *anchorWordOffsets)
 {
     static const QRegularExpression wsRe(QStringLiteral("\\s"));
 
@@ -66,13 +85,36 @@ QString toPlainText(const QString &html)
     const int n = html.length();
     int pos = 0;
 
+    // Running count of whitespace-delimited words emitted so far, maintained
+    // only when a caller wants anchor offsets (free otherwise).
+    int wordCount = 0;
+    bool inWord = false;
+    const auto countWords = [&](QStringView run) {
+        for (const QChar c : run) {
+            if (c.isSpace()) {
+                inWord = false;
+            } else if (!inWord) {
+                inWord = true;
+                ++wordCount;
+            }
+        }
+    };
+
     while (pos < n) {
         const int lt = html.indexOf(QLatin1Char('<'), pos);
         if (lt < 0) {
-            out += QStringView{html}.mid(pos);
+            const QStringView tail = QStringView{html}.mid(pos);
+            if (anchorWordOffsets) {
+                countWords(tail);
+            }
+            out += tail;
             break;
         }
-        out += QStringView{html}.mid(pos, lt - pos);
+        const QStringView run = QStringView{html}.mid(pos, lt - pos);
+        if (anchorWordOffsets) {
+            countWords(run);
+        }
+        out += run;
 
         const int gt = html.indexOf(QLatin1Char('>'), lt);
         if (gt < 0) {
@@ -107,8 +149,22 @@ QString toPlainText(const QString &html)
             continue;
         }
 
+        if (anchorWordOffsets && !closing) {
+            const QString id = attrValue(rawTag, QLatin1String("id"));
+            if (!id.isEmpty() && !anchorWordOffsets->contains(id)) {
+                anchorWordOffsets->insert(id, wordCount);
+            }
+            if (name == QLatin1String("a")) {
+                const QString anchorName = attrValue(rawTag, QLatin1String("name"));
+                if (!anchorName.isEmpty() && !anchorWordOffsets->contains(anchorName)) {
+                    anchorWordOffsets->insert(anchorName, wordCount);
+                }
+            }
+        }
+
         if (blockTags().contains(name)) {
             out += QLatin1Char('\n');
+            inWord = false; // a block boundary is a word separator for the count
         }
     }
 

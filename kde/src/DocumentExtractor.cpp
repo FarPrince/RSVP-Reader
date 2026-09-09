@@ -1,12 +1,15 @@
 #include "DocumentExtractor.h"
 
+#include <algorithm>
 #include <cstring>
 
 #include <QHash>
 #include <QList>
 #include <QPair>
+#include <QRegularExpression>
 #include <QStringList>
 #include <QUrl>
+#include <QVector>
 #include <QXmlStreamReader>
 
 #include "HtmlText.h"
@@ -112,7 +115,9 @@ struct OpfPackage {
     QString title;
     QHash<QString, QString> hrefById;
     QHash<QString, QString> mediaTypeById;
-    QStringList spine; // idrefs, in reading order
+    QHash<QString, QString> propertiesById; // manifest "properties" attr (EPUB3)
+    QStringList spine;                      // idrefs, in reading order
+    QString spineTocIdref;                  // <spine toc="..."> (EPUB2 NCX pointer)
 };
 
 OpfPackage parseOpf(const QByteArray &opfXml)
@@ -134,7 +139,10 @@ OpfPackage parseOpf(const QByteArray &opfXml)
             if (!id.isEmpty()) {
                 package.hrefById.insert(id, attrs.value(QLatin1String("href")).toString());
                 package.mediaTypeById.insert(id, attrs.value(QLatin1String("media-type")).toString());
+                package.propertiesById.insert(id, attrs.value(QLatin1String("properties")).toString());
             }
+        } else if (name == QLatin1String("spine")) {
+            package.spineTocIdref = xml.attributes().value(QLatin1String("toc")).toString();
         } else if (name == QLatin1String("itemref")) {
             const QString idref = xml.attributes().value(QLatin1String("idref")).toString();
             if (!idref.isEmpty()) {
@@ -143,6 +151,164 @@ OpfPackage parseOpf(const QByteArray &opfXml)
         }
     }
     return package;
+}
+
+/** Strips a `#fragment`, joins to `baseDir`, percent-decodes and normalises --
+ *  turning a TOC or spine href into a plain archive-relative path suitable for
+ *  ZipReader::read() and for cross-referencing TOC entries with spine items. */
+QString archivePath(const QString &baseDir, const QString &href)
+{
+    QString rel = href;
+    const int hash = rel.indexOf(QLatin1Char('#'));
+    if (hash >= 0) {
+        rel = rel.left(hash);
+    }
+    const QString joined = baseDir.isEmpty() ? rel : baseDir + QLatin1Char('/') + rel;
+    return normalizePath(QString::fromUtf8(QByteArray::fromPercentEncoding(joined.toUtf8())));
+}
+
+/** The directory part of an archive path ("OEBPS/text/x.html" -> "OEBPS/text"). */
+QString parentDir(const QString &path)
+{
+    const int slash = path.lastIndexOf(QLatin1Char('/'));
+    return slash >= 0 ? path.left(slash) : QString();
+}
+
+/** Flattens an NCX `navMap` to (href, label) pairs in document order. Nested
+ *  `navPoint`s are emitted inline; `src` is left relative to the NCX file. */
+QList<QPair<QString, QString>> parseNcx(const QByteArray &ncxXml)
+{
+    QList<QPair<QString, QString>> entries;
+    QXmlStreamReader xml(ncxXml);
+    QString pendingLabel;
+    while (!xml.atEnd()) {
+        if (xml.readNext() != QXmlStreamReader::StartElement) {
+            continue;
+        }
+        const auto name = xml.name();
+        if (name == QLatin1String("text")) {
+            pendingLabel = xml.readElementText().simplified();
+        } else if (name == QLatin1String("content")) {
+            const QString src = xml.attributes().value(QLatin1String("src")).toString();
+            if (!src.isEmpty()) {
+                entries.append({src, pendingLabel});
+            }
+            pendingLabel.clear();
+        }
+    }
+    return entries;
+}
+
+/** Flattens an EPUB3 nav document's `<nav epub:type="toc">` list to
+ *  (href, label) pairs in document order. */
+QList<QPair<QString, QString>> parseNav(const QByteArray &navXml)
+{
+    QList<QPair<QString, QString>> entries;
+    QXmlStreamReader xml(navXml);
+    bool inToc = false;
+    int depth = 0;
+    int tocDepth = 0;
+    while (!xml.atEnd()) {
+        const auto token = xml.readNext();
+        if (token == QXmlStreamReader::StartElement) {
+            ++depth;
+            const auto name = xml.name();
+            if (!inToc && name == QLatin1String("nav")) {
+                QString type = xml.attributes()
+                                   .value(QLatin1String("http://www.idpf.org/2007/ops"), QLatin1String("type"))
+                                   .toString();
+                if (type.isEmpty()) {
+                    type = xml.attributes().value(QLatin1String("epub:type")).toString();
+                }
+                if (type.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QLatin1String("toc"))) {
+                    inToc = true;
+                    tocDepth = depth;
+                }
+            } else if (inToc && name == QLatin1String("a")) {
+                const QString href = xml.attributes().value(QLatin1String("href")).toString();
+                const QString label = xml.readElementText(QXmlStreamReader::IncludeChildElements).simplified();
+                --depth; // readElementText() consumed the matching EndElement
+                if (!href.isEmpty()) {
+                    entries.append({href, label});
+                }
+            }
+        } else if (token == QXmlStreamReader::EndElement) {
+            if (inToc && depth == tocDepth && xml.name() == QLatin1String("nav")) {
+                inToc = false;
+            }
+            --depth;
+        }
+    }
+    return entries;
+}
+
+int wordCountOf(const QString &text)
+{
+    static const QRegularExpression ws(QStringLiteral("\\s+"));
+    if (text.trimmed().isEmpty()) {
+        return 0;
+    }
+    return static_cast<int>(text.split(ws, Qt::SkipEmptyParts).size());
+}
+
+/** One resolved table-of-contents entry: which spine document it targets, the
+ *  in-document `#fragment` (may be empty) and its display label. */
+struct TocEntry {
+    QString path;     // normalised archive path, no fragment
+    QString fragment; // id/name after '#', or empty
+    QString label;
+};
+
+/** Splits a TOC href into (archive path, fragment), resolving it against the
+ *  TOC file's own directory. */
+TocEntry resolveTocHref(const QString &tocDir, const QString &href, const QString &label)
+{
+    QString fragment;
+    const int hash = href.indexOf(QLatin1Char('#'));
+    if (hash >= 0) {
+        fragment = QString::fromUtf8(QByteArray::fromPercentEncoding(href.mid(hash + 1).toUtf8()));
+    }
+    return TocEntry{archivePath(tocDir, href), fragment, label};
+}
+
+/** First `<h1>`/`<h2>` text in an HTML fragment, flattened to plain text. */
+QString firstHeading(const QString &html)
+{
+    static const QRegularExpression re(
+        QStringLiteral("<h[12][^>]*>(.*?)</h[12]>"),
+        QRegularExpression::CaseInsensitiveOption | QRegularExpression::DotMatchesEverythingOption);
+    const auto match = re.match(html);
+    if (!match.hasMatch()) {
+        return {};
+    }
+    return HtmlText::decodeEntities(HtmlText::stripTags(match.captured(1))).simplified();
+}
+
+// Front-matter classification. `startWord` for the first spine entry that is
+// real body text -- cover / copyright / a short contents page skipped.
+constexpr int kMinRealChapterWords = 150;
+
+// An unmistakable "the body starts here" heading: "Part II", "Prologue",
+// "Chapter 4", or a bare numbered heading like "1. The Madness Years".
+const QRegularExpression &realChapterLabelRe()
+{
+    static const QRegularExpression re(
+        QStringLiteral("^((chapter|part|prologue|introduction|book)\\b|(chapter\\s+)?[0-9]+[.:)\\s])"),
+        QRegularExpression::CaseInsensitiveOption);
+    return re;
+}
+
+// Common front-matter section names (matched whole, case-insensitively).
+const QRegularExpression &frontMatterLabelRe()
+{
+    static const QRegularExpression re(
+        QStringLiteral("^(cover|title\\s*page|half[- ]?title|copyright( notice)?|colophon|contents|toc|"
+                       "table of contents|dedication|epigraph|acknowledge?ments?|about the author|"
+                       "about the translator|also by|by the same author|other books by.*|praise for.*|"
+                       "list of characters|characters|dramatis personae|cast of characters|maps?|"
+                       "family tree|chronology|timeline|note on the (text|translation))$"),
+        QRegularExpression::CaseInsensitiveOption);
+    return re;
 }
 
 // --- DOCX ------------------------------------------------------------------
@@ -208,8 +374,17 @@ QString corePropertiesTitle(const QByteArray &coreXml)
 
 namespace DocumentExtractor {
 
-std::optional<ExtractedArticle> extractEpub(const QByteArray &bytes, QString *error)
+std::optional<ExtractedArticle> extractEpub(const QByteArray &bytes, QString *error,
+                                            QVector<Chapter> *chapters,
+                                            int *firstRealChapterStartWord)
 {
+    if (chapters) {
+        chapters->clear();
+    }
+    if (firstRealChapterStartWord) {
+        *firstRealChapterStartWord = 0;
+    }
+
     ZipReader zip(bytes);
     if (!zip.ok()) {
         return failWith(error, QStringLiteral("Not a valid ZIP/EPUB archive."));
@@ -231,10 +406,52 @@ std::optional<ExtractedArticle> extractEpub(const QByteArray &bytes, QString *er
     }
 
     const OpfPackage package = parseOpf(opfXml);
-    const int lastSlash = opfPath.lastIndexOf(QLatin1Char('/'));
-    const QString opfDir = lastSlash >= 0 ? opfPath.left(lastSlash) : QString();
+    const QString opfDir = parentDir(opfPath);
 
-    QStringList chapters;
+    // --- Locate and parse the table of contents (EPUB3 nav, else EPUB2 NCX) ---
+    QVector<TocEntry> tocEntries; // document order, fragments kept
+    {
+        QString navId;
+        for (auto it = package.propertiesById.constBegin(); it != package.propertiesById.constEnd(); ++it) {
+            if (it.value().split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QLatin1String("nav"))) {
+                navId = it.key();
+                break;
+            }
+        }
+        QString ncxId = package.spineTocIdref;
+        if (ncxId.isEmpty()) {
+            for (auto it = package.mediaTypeById.constBegin(); it != package.mediaTypeById.constEnd(); ++it) {
+                if (it.value() == QLatin1String("application/x-dtbncx+xml")) {
+                    ncxId = it.key();
+                    break;
+                }
+            }
+        }
+
+        QList<QPair<QString, QString>> rawEntries;
+        QString tocDir;
+        if (!navId.isEmpty() && !package.hrefById.value(navId).isEmpty()) {
+            const QString navPath = archivePath(opfDir, package.hrefById.value(navId));
+            rawEntries = parseNav(zip.read(navPath));
+            tocDir = parentDir(navPath);
+        }
+        if (rawEntries.isEmpty() && !ncxId.isEmpty() && !package.hrefById.value(ncxId).isEmpty()) {
+            const QString ncxPath = archivePath(opfDir, package.hrefById.value(ncxId));
+            rawEntries = parseNcx(zip.read(ncxPath));
+            tocDir = parentDir(ncxPath);
+        }
+        for (const auto &entry : rawEntries) {
+            tocEntries.append(resolveTocHref(tocDir, entry.first, entry.second));
+        }
+    }
+
+    // --- Walk the spine, flattening each document and noting where it starts --
+    QStringList chapterTexts;
+    QHash<QString, int> fileStartWord;               // spine path -> word index of its first word
+    QHash<QString, QHash<QString, int>> fileAnchors; // spine path -> (#fragment -> word offset within the file)
+    QVector<QPair<QString, QString>> spineDocs;      // (path, firstHeading), spine order
+    int runningWordCount = 0;
+
     for (const QString &idref : package.spine) {
         const QString href = package.hrefById.value(idref);
         if (href.isEmpty()) {
@@ -245,13 +462,7 @@ std::optional<ExtractedArticle> extractEpub(const QByteArray &bytes, QString *er
             continue; // images, css, fonts, ...
         }
 
-        QString entryPath = opfDir.isEmpty() ? href : opfDir + QLatin1Char('/') + href;
-        entryPath = normalizePath(QUrl::fromPercentEncoding(entryPath.toUtf8()));
-        const int hashIdx = entryPath.indexOf(QLatin1Char('#'));
-        if (hashIdx >= 0) {
-            entryPath = entryPath.left(hashIdx);
-        }
-
+        const QString entryPath = archivePath(opfDir, href);
         QByteArray chapterBytes = zip.read(entryPath);
         if (chapterBytes.isEmpty()) {
             chapterBytes = zip.read(href); // last-ditch: href as-is
@@ -260,17 +471,97 @@ std::optional<ExtractedArticle> extractEpub(const QByteArray &bytes, QString *er
             continue;
         }
 
-        const QString plain = HtmlText::toPlainText(QString::fromUtf8(chapterBytes)).trimmed();
-        if (!plain.isEmpty()) {
-            chapters.append(plain);
+        const QString html = QString::fromUtf8(chapterBytes);
+        QHash<QString, int> anchors;
+        const QString plain = HtmlText::toPlainText(html, &anchors).trimmed();
+        if (plain.isEmpty()) {
+            continue;
         }
+
+        fileStartWord.insert(entryPath, runningWordCount);
+        fileAnchors.insert(entryPath, anchors);
+        spineDocs.append({entryPath, firstHeading(html)});
+        chapterTexts.append(plain);
+        runningWordCount += wordCountOf(plain);
     }
 
-    const QString text = chapters.join(QStringLiteral("\n\n")).trimmed();
+    const QString text = chapterTexts.join(QStringLiteral("\n\n")).trimmed();
     if (text.isEmpty()) {
         return failWith(error, QStringLiteral("EPUB contains no readable text."));
     }
+    const int totalWords = runningWordCount;
 
+    // --- Chapter markers: one per TOC entry (resolving #fragments to a word
+    //     position), falling back to one per spine document when there is no
+    //     usable TOC. -----------------------------------------------------------
+    QVector<Chapter> chapterList;
+    for (const TocEntry &entry : tocEntries) {
+        const auto startIt = fileStartWord.constFind(entry.path);
+        if (startIt == fileStartWord.constEnd()) {
+            continue; // points at something not in the readable spine
+        }
+        int startWordForEntry = startIt.value();
+        if (!entry.fragment.isEmpty()) {
+            startWordForEntry += fileAnchors.value(entry.path).value(entry.fragment, 0);
+        }
+        startWordForEntry = std::clamp(startWordForEntry, 0, totalWords);
+        chapterList.append(Chapter{entry.label.trimmed(), startWordForEntry});
+    }
+    std::stable_sort(chapterList.begin(), chapterList.end(),
+                     [](const Chapter &a, const Chapter &b) { return a.startWord < b.startWord; });
+    // Drop entries that resolved to the same position (fragment missing, or two
+    // TOC rows in one short section) -- keep the first label.
+    {
+        QVector<Chapter> deduped;
+        for (const Chapter &chapter : chapterList) {
+            if (!deduped.isEmpty() && deduped.last().startWord == chapter.startWord) {
+                continue;
+            }
+            deduped.append(chapter);
+        }
+        chapterList = deduped;
+    }
+    if (chapterList.isEmpty()) {
+        int n = 0;
+        for (const auto &doc : spineDocs) {
+            const QString title = doc.second.isEmpty()
+                ? QStringLiteral("Chapter %1").arg(n + 1) : doc.second;
+            chapterList.append(Chapter{title, fileStartWord.value(doc.first)});
+            ++n;
+        }
+    }
+
+    // --- Skip front matter: find where the real reading should start ----------
+    // Pass 1: the first entry that unmistakably names a chapter or part.
+    int startWord = -1;
+    for (const Chapter &chapter : chapterList) {
+        if (realChapterLabelRe().match(chapter.title).hasMatch()) {
+            startWord = chapter.startWord;
+            break;
+        }
+    }
+    // Pass 2 (no clear chapter heading anywhere): first substantial section
+    // that isn't recognisable front matter.
+    if (startWord < 0) {
+        startWord = 0;
+        for (int i = 0; i < chapterList.size(); ++i) {
+            const int span = (i + 1 < chapterList.size() ? chapterList.at(i + 1).startWord : totalWords)
+                - chapterList.at(i).startWord;
+            if (frontMatterLabelRe().match(chapterList.at(i).title).hasMatch()
+                || span < kMinRealChapterWords) {
+                continue;
+            }
+            startWord = chapterList.at(i).startWord;
+            break;
+        }
+    }
+
+    if (chapters) {
+        *chapters = chapterList;
+    }
+    if (firstRealChapterStartWord) {
+        *firstRealChapterStartWord = startWord;
+    }
     if (error) {
         error->clear();
     }

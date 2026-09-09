@@ -23,6 +23,8 @@ public:
         TextRole,
         WordCountRole,
         LastChunkIndexRole,
+        ChaptersRole,             // raw JSON array string; QML JSON.parse()s it
+        FirstChapterStartWordRole,
     };
     Q_ENUM(Roles)
 
@@ -37,11 +39,15 @@ public:
     QVariant data(const QModelIndex &index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
 
-    Q_INVOKABLE qint64 addSession(const QString &title, const QString &text, const QString &sourceUrl = QString());
+    Q_INVOKABLE qint64 addSession(const QString &title, const QString &text,
+                                  const QString &sourceUrl = QString(),
+                                  const QString &chaptersJson = QString(),
+                                  int firstChapterStartWord = 0);
     Q_INVOKABLE void updateProgress(qint64 id, int chunkIndex);
     Q_INVOKABLE void removeAt(int row);
-    /** {id, title, sourceUrl, text, lastChunkIndex} for `id`, or an empty map
-     *  if there is no such session. Used to resume the last read on launch. */
+    /** {id, title, sourceUrl, text, lastChunkIndex, chaptersJson,
+     *  firstChapterStartWord} for `id`, or an empty map if there is no such
+     *  session. Used to resume the last read on launch. */
     Q_INVOKABLE QVariantMap sessionById(qint64 id) const;
     ReadingSession sessionAt(int row) const;
 

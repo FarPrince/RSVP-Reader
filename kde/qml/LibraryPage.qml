@@ -52,34 +52,84 @@ Kirigami.ScrollablePage {
         visible: count > 0
         spacing: Kirigami.Units.smallSpacing
 
-        delegate: Kirigami.SwipeListItem {
+        delegate: Controls.ItemDelegate {
+            id: libraryRow
             width: listView.width
+            padding: Kirigami.Units.largeSpacing
+            hoverEnabled: true
 
-            contentItem: RowLayout {
-                Controls.Label {
-                    Layout.fillWidth: true
-                    text: model.title
-                    elide: Text.ElideRight
+            required property int index
+            required property var model
+
+            onClicked: {
+                applicationWindow().setCurrentSession(libraryRow.model.id);
+                let chapters = [];
+                try {
+                    chapters = JSON.parse(libraryRow.model.chaptersJson || "[]");
+                } catch (e) {
+                    chapters = [];
                 }
-                Controls.Label {
-                    text: model.wordCount + " words"
-                    opacity: 0.6
+                if (libraryRow.model.lastChunkIndex > 0) {
+                    // Resume where we left off -- ignore the front-matter skip.
+                    rsvpEngine.loadDocument(libraryRow.model.text, chapters, 0);
+                    rsvpEngine.seekTo(libraryRow.model.lastChunkIndex);
+                } else {
+                    rsvpEngine.loadDocument(libraryRow.model.text, chapters,
+                                            libraryRow.model.firstChapterStartWord);
                 }
             }
 
-            actions: [
-                Kirigami.Action {
-                    icon.name: "edit-delete"
-                    text: "Delete"
-                    onTriggered: libraryModel.removeAt(index)
-                }
-            ]
+            contentItem: RowLayout {
+                spacing: Kirigami.Units.smallSpacing
 
-            onClicked: {
-                applicationWindow().setCurrentSession(model.id);
-                rsvpEngine.loadText(model.text);
-                if (model.lastChunkIndex > 0) {
-                    rsvpEngine.seekTo(model.lastChunkIndex);
+                Controls.Label {
+                    Layout.fillWidth: true
+                    text: libraryRow.model.title
+                    elide: Text.ElideRight
+                }
+                Controls.Label {
+                    text: libraryRow.model.wordCount + " words"
+                    opacity: 0.6
+                }
+                // Its own fixed-size column, so it never overlaps the word
+                // count. Dimmed at rest, full strength when pointed at.
+                Controls.ToolButton {
+                    id: deleteButton
+                    Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium + Kirigami.Units.smallSpacing * 3
+                    Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium + Kirigami.Units.smallSpacing * 3
+                    Layout.rightMargin: Kirigami.Units.smallSpacing
+                    padding: Kirigami.Units.smallSpacing
+                    opacity: hovered ? 1.0 : 0.65
+                    Controls.ToolTip.text: "Delete"
+                    Controls.ToolTip.visible: hovered
+                    onClicked: libraryModel.removeAt(libraryRow.index)
+
+                    // Kirigami.Icon resolves theme icons more reliably than the
+                    // button's icon.name and lets us tint it. Sized to match a
+                    // standard list-item action icon.
+                    contentItem: Kirigami.Icon {
+                        source: "edit-delete"
+                        implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                        implicitHeight: Kirigami.Units.iconSizes.smallMedium
+                        color: deleteButton.hovered || deleteButton.down
+                            ? Kirigami.Theme.negativeTextColor
+                            : Kirigami.Theme.textColor
+                    }
+
+                    background: Rectangle {
+                        radius: height / 4
+                        border.width: 1
+                        border.color: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g,
+                                              Kirigami.Theme.textColor.b, 0.20)
+                        color: deleteButton.down
+                            ? Qt.rgba(Kirigami.Theme.negativeTextColor.r, Kirigami.Theme.negativeTextColor.g,
+                                      Kirigami.Theme.negativeTextColor.b, 0.32)
+                            : deleteButton.hovered
+                                ? Qt.rgba(Kirigami.Theme.negativeTextColor.r, Kirigami.Theme.negativeTextColor.g,
+                                          Kirigami.Theme.negativeTextColor.b, 0.18)
+                                : Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g,
+                                          Kirigami.Theme.textColor.b, 0.09)
+                    }
                 }
             }
         }

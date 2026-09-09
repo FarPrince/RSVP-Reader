@@ -39,7 +39,9 @@ Kirigami.ApplicationWindow {
             const s = libraryModel.sessionById(startupResumeId)
             if (s && s.text && s.text.length > 0) {
                 root.setCurrentSession(startupResumeId)
-                rsvpEngine.loadText(s.text)
+                let ch = []
+                try { ch = JSON.parse(s.chaptersJson || "[]") } catch (e) { ch = [] }
+                rsvpEngine.loadDocument(s.text, ch, 0)
                 rsvpEngine.seekTo(s.lastChunkIndex)
             }
         }
@@ -144,8 +146,20 @@ Kirigami.ApplicationWindow {
         pageStack.push(readerPageComponent)
     }
 
+    // The scrollable full-document view. Pushed on top of the reader; the
+    // reader's own "Resume reading" action (or tapping a paragraph) pops back.
+    function openDocumentView() {
+        if (pageStack.currentItem && pageStack.currentItem.objectName === "documentView")
+            return
+        pageStack.push(documentViewComponent)
+    }
+
     function openSettings() {
         settingsSheet.open()
+    }
+
+    function openChapters() {
+        chapterDrawer.open()
     }
 
     function setCurrentSession(id) {
@@ -168,7 +182,7 @@ Kirigami.ApplicationWindow {
         documentLoader.open(trimmed)
     }
 
-    function acceptArticle(title, text, sourceUrl) {
+    function acceptArticle(title, text, sourceUrl, chapters, startWordIndex) {
         if (!text || text.trim().length === 0) {
             root.showError("Nothing readable in that document.")
             return
@@ -177,8 +191,11 @@ Kirigami.ApplicationWindow {
         const shownTitle = title && title.length > 0
             ? title
             : (src.length > 0 ? src : "Shared text")
-        root.setCurrentSession(libraryModel.addSession(shownTitle, text, src))
-        rsvpEngine.loadText(text)
+        const chapterList = chapters || []
+        const startWord = startWordIndex || 0
+        root.setCurrentSession(libraryModel.addSession(
+            shownTitle, text, src, JSON.stringify(chapterList), startWord))
+        rsvpEngine.loadDocument(text, chapterList, startWord)
     }
 
     function showError(message) {
@@ -196,9 +213,20 @@ Kirigami.ApplicationWindow {
         ReaderPage { objectName: "readerPage" }
     }
 
+    Component {
+        id: documentViewComponent
+        DocumentView { objectName: "documentView" }
+    }
+
     // Settings is a centred modal sheet, not a column-view page.
     SettingsPage {
         id: settingsSheet
+    }
+
+    // Shared collapsible table of contents, opened from the reader and the
+    // normal view.
+    ChapterDrawer {
+        id: chapterDrawer
     }
 
     Connections {
@@ -239,8 +267,8 @@ Kirigami.ApplicationWindow {
 
     Connections {
         target: documentLoader
-        function onSucceeded(title, text, sourceUrl) {
-            root.acceptArticle(title, text, sourceUrl)
+        function onSucceeded(title, text, sourceUrl, chapters, startWordIndex) {
+            root.acceptArticle(title, text, sourceUrl, chapters, startWordIndex)
         }
         function onFailed(errorMessage) {
             root.showError(errorMessage)

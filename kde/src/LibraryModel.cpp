@@ -2,6 +2,7 @@
 
 #include <QDateTime>
 #include <QDebug>
+#include <QSet>
 #include <QSqlError>
 #include <QSqlQuery>
 
@@ -38,6 +39,27 @@ void LibraryModel::ensureSchema()
         "createdAtEpochMillis INTEGER NOT NULL,"
         "lastChunkIndex INTEGER NOT NULL DEFAULT 0"
         ")"));
+
+    // Additive migration for databases created before chapter support. SQLite
+    // has no "ADD COLUMN IF NOT EXISTS", so PRAGMA table_info is the guard.
+    QSet<QString> columns;
+    QSqlQuery info(m_db);
+    if (info.exec(QStringLiteral("PRAGMA table_info(reading_sessions)"))) {
+        while (info.next()) {
+            columns.insert(info.value(1).toString());
+        }
+    }
+    // Nullable (like sourceUrl) so the 3-arg addSession overload, which binds a
+    // null QString for chaptersJson, doesn't trip a NOT NULL constraint; reload()
+    // reads them back through QVariant::toString()/toInt(), which map null to ""/0.
+    if (!columns.contains(QStringLiteral("chaptersJson"))) {
+        query.exec(QStringLiteral(
+            "ALTER TABLE reading_sessions ADD COLUMN chaptersJson TEXT DEFAULT ''"));
+    }
+    if (!columns.contains(QStringLiteral("firstChapterStartWord"))) {
+        query.exec(QStringLiteral(
+            "ALTER TABLE reading_sessions ADD COLUMN firstChapterStartWord INTEGER DEFAULT 0"));
+    }
 }
 
 void LibraryModel::reload()
@@ -46,7 +68,8 @@ void LibraryModel::reload()
     m_sessions.clear();
     QSqlQuery query(m_db);
     query.exec(QStringLiteral(
-        "SELECT id, title, sourceUrl, text, createdAtEpochMillis, lastChunkIndex "
+        "SELECT id, title, sourceUrl, text, createdAtEpochMillis, lastChunkIndex, "
+        "chaptersJson, firstChapterStartWord "
         "FROM reading_sessions ORDER BY createdAtEpochMillis DESC"));
     while (query.next()) {
         ReadingSession session;
@@ -56,6 +79,8 @@ void LibraryModel::reload()
         session.text = query.value(3).toString();
         session.createdAtEpochMillis = query.value(4).toLongLong();
         session.lastChunkIndex = query.value(5).toInt();
+        session.chaptersJson = query.value(6).toString();
+        session.firstChapterStartWord = query.value(7).toInt();
         m_sessions.append(session);
     }
     endResetModel();
@@ -88,6 +113,10 @@ QVariant LibraryModel::data(const QModelIndex &index, int role) const
         return session.wordCount();
     case LastChunkIndexRole:
         return session.lastChunkIndex;
+    case ChaptersRole:
+        return session.chaptersJson;
+    case FirstChapterStartWordRole:
+        return session.firstChapterStartWord;
     default:
         return {};
     }
@@ -102,19 +131,25 @@ QHash<int, QByteArray> LibraryModel::roleNames() const
         {TextRole, "text"},
         {WordCountRole, "wordCount"},
         {LastChunkIndexRole, "lastChunkIndex"},
+        {ChaptersRole, "chaptersJson"},
+        {FirstChapterStartWordRole, "firstChapterStartWord"},
     };
 }
 
-qint64 LibraryModel::addSession(const QString &title, const QString &text, const QString &sourceUrl)
+qint64 LibraryModel::addSession(const QString &title, const QString &text, const QString &sourceUrl,
+                                const QString &chaptersJson, int firstChapterStartWord)
 {
     QSqlQuery query(m_db);
     query.prepare(QStringLiteral(
-        "INSERT INTO reading_sessions (title, sourceUrl, text, createdAtEpochMillis, lastChunkIndex) "
-        "VALUES (?, ?, ?, ?, 0)"));
+        "INSERT INTO reading_sessions "
+        "(title, sourceUrl, text, createdAtEpochMillis, lastChunkIndex, chaptersJson, firstChapterStartWord) "
+        "VALUES (?, ?, ?, ?, 0, ?, ?)"));
     query.addBindValue(title);
     query.addBindValue(sourceUrl);
     query.addBindValue(text);
     query.addBindValue(QDateTime::currentMSecsSinceEpoch());
+    query.addBindValue(chaptersJson);
+    query.addBindValue(firstChapterStartWord);
     if (!query.exec()) {
         qWarning() << "LibraryModel: insert failed:" << query.lastError().text();
         return -1;
@@ -165,6 +200,8 @@ QVariantMap LibraryModel::sessionById(qint64 id) const
                 {QStringLiteral("sourceUrl"), session.sourceUrl},
                 {QStringLiteral("text"), session.text},
                 {QStringLiteral("lastChunkIndex"), session.lastChunkIndex},
+                {QStringLiteral("chaptersJson"), session.chaptersJson},
+                {QStringLiteral("firstChapterStartWord"), session.firstChapterStartWord},
             };
         }
     }

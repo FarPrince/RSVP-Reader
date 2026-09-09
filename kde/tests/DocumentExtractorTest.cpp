@@ -83,6 +83,34 @@ private slots:
         QVERIFY(article->text.contains(QStringLiteral("\n\n")));
     }
 
+    void extractEpubFillsChapterOutParams()
+    {
+        const QByteArray ch1 = "<html><body><h1>Chapter One</h1>"
+                               "<p>The first paragraph of chapter one is comfortably long.</p></body></html>";
+        const QByteArray ch2 = "<html><body><p>Chapter two begins on a fresh page entirely.</p></body></html>";
+        const QByteArray epub = makeZip({
+            {"META-INF/container.xml", kContainerXml},
+            {"OEBPS/content.opf", kContentOpf},
+            {"OEBPS/ch1.xhtml", ch1},
+            {"OEBPS/ch2.xhtml", ch2},
+        });
+
+        QString error;
+        QVector<Chapter> chapters;
+        int firstReal = -1;
+        const auto article = DocumentExtractor::extractEpub(epub, &error, &chapters, &firstReal);
+        QVERIFY2(article.has_value(), qPrintable(error));
+
+        QCOMPARE(chapters.size(), 2);
+        QCOMPARE(chapters.at(0).title, QStringLiteral("Chapter One")); // from the <h1>
+        QCOMPARE(chapters.at(1).title, QStringLiteral("Chapter 2"));   // no heading -> fallback
+        QCOMPARE(chapters.at(0).startWord, 0);
+        QVERIFY(chapters.at(1).startWord > 0);
+        // No TOC -> spine-document markers; "Chapter One" is an unambiguous
+        // heading at the very start, so reading begins at the top.
+        QCOMPARE(firstReal, 0);
+    }
+
     void epubWithoutContainerFailsClearly()
     {
         const QByteArray notAnEpub = makeZip({{"hello.txt", "just a text file"}});

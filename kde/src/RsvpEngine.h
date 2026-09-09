@@ -4,7 +4,10 @@
 #include <QObject>
 #include <QString>
 #include <QTimer>
+#include <QVariantList>
+#include <QVector>
 
+#include "Chapter.h"
 #include "RsvpChunk.h"
 #include "RsvpSettings.h"
 
@@ -30,6 +33,10 @@ class RsvpEngine : public QObject
     Q_PROPERTY(int wordsRemaining READ wordsRemaining NOTIFY chunkChanged)
     Q_PROPERTY(int totalWords READ totalWords NOTIFY chunkChanged)
     Q_PROPERTY(QString trailingContext READ trailingContext NOTIFY chunkChanged)
+    Q_PROPERTY(QString sourceText READ sourceText NOTIFY textLoaded)
+    Q_PROPERTY(QVariantList chapters READ chaptersVariant NOTIFY chaptersChanged)
+    Q_PROPERTY(int currentChapter READ currentChapter NOTIFY chunkChanged)
+    Q_PROPERTY(int currentCharOffset READ currentCharOffset NOTIFY chunkChanged)
     Q_PROPERTY(int wordsPerMinute READ wordsPerMinute WRITE setWordsPerMinute NOTIFY settingsChanged)
     Q_PROPERTY(int chunkSize READ chunkSize WRITE setChunkSize NOTIFY settingsChanged)
     Q_PROPERTY(double sentenceEndPauseMultiplier READ sentenceEndPauseMultiplier WRITE setSentenceEndPauseMultiplier NOTIFY settingsChanged)
@@ -41,8 +48,23 @@ public:
     explicit RsvpEngine(QObject *parent = nullptr);
 
     /** Q_INVOKABLE: QML calls this directly (library row click, paste field,
-     *  drag-drop, and the article/EPUB/DOCX ingest path in Main.qml). */
+     *  drag-drop, and the article/EPUB/DOCX ingest path in Main.qml). A thin
+     *  wrapper over loadDocument() with no chapters and no start offset. */
     Q_INVOKABLE void loadText(const QString &text);
+
+    /** Load `text` plus an optional table of contents (`[{title,startWord}]`,
+     *  startWord a global word index) and begin at word `startWordIndex`
+     *  (0 = the very start). This is the single text->position authority:
+     *  callers pass character offsets / word indices, never re-tokenise. */
+    Q_INVOKABLE void loadDocument(const QString &text, const QVariantList &chapters = {},
+                                  int startWordIndex = 0);
+
+    /** Jump so the flashed chunk is the one containing global word `wordIndex`. */
+    Q_INVOKABLE void seekToWord(int wordIndex);
+    /** Jump to the start of chapter `chapterIndex` (index into `chapters`). */
+    Q_INVOKABLE void seekToChapter(int chapterIndex);
+    /** Jump to the word at character offset `charOffset` in `sourceText`. */
+    Q_INVOKABLE void seekToCharOffset(int charOffset);
 
     Q_INVOKABLE void play();
     Q_INVOKABLE void pause();
@@ -75,6 +97,16 @@ public:
      *  is finished. The reader shows this dimmed after the flashed word. */
     QString trailingContext() const;
 
+    QString sourceText() const { return m_sourceText; }
+    QVariantList chaptersVariant() const;
+    /** Index into `chapters` of the last chapter that has started, or -1 when
+     *  the document carries no table of contents. */
+    int currentChapter() const;
+    /** Character offset in `sourceText` where the current chunk's first word
+     *  begins -- the inverse of seekToCharOffset(), for the normal view to
+     *  scroll to the reader's position. */
+    int currentCharOffset() const;
+
     int wordsPerMinute() const { return m_settings.wordsPerMinute; }
     void setWordsPerMinute(int value);
     int chunkSize() const { return m_settings.chunkSize; }
@@ -95,6 +127,7 @@ signals:
     void chunkChanged();
     void playingChanged();
     void settingsChanged();
+    void chaptersChanged();
     void finished();
     /** Fired once when loadText() sets brand-new content (not on every chunk
      *  advance) -- the UI's cue to navigate to the reader page. */
@@ -103,8 +136,11 @@ signals:
 private:
     void scheduleTick();
     void retokenize(bool preservePosition);
+    /** Index of the chunk containing global word `wordIndex` (clamped). */
+    int chunkIndexForWord(int wordIndex) const;
 
     QString m_sourceText;
+    QVector<Chapter> m_chapters;
     RsvpSettings m_settings;
     QList<RsvpChunk> m_chunks;
     int m_currentIndex = 0;

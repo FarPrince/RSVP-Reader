@@ -11,6 +11,12 @@ struct ReadingSession {
     QString text;
     qint64 createdAtEpochMillis = 0;
     int lastChunkIndex = 0;
+    /** Table of contents as a JSON array string (`[{title,startWord}]`); empty
+     *  for plain text / articles. QML parses it with JSON.parse(). */
+    QString chaptersJson;
+    /** Global word index the reader should start at for a fresh open (past an
+     *  EPUB's front matter); 0 otherwise. */
+    int firstChapterStartWord = 0;
 
     int wordCount() const
     {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QHash>
 #include <QString>
 
 /**
@@ -24,7 +25,11 @@ QString decodeEntities(const QString &input);
 
 /** Flattens an HTML/XHTML document (or fragment) to plain text. Block-level
  *  element boundaries become blank lines; `<br>` becomes a single newline;
- *  `<script>`/`<style>`/`<head>` content is dropped; runs of spaces collapse. */
-QString toPlainText(const QString &html);
+ *  `<script>`/`<style>`/`<head>` content is dropped; runs of spaces collapse.
+ *
+ *  If `anchorWordOffsets` is non-null it is filled with `id`/`<a name>` ->
+ *  count-of-plain-text-words-before-that-element, so a caller can turn an
+ *  `href="file.xhtml#anchor"` into a word position. First writer wins per key. */
+QString toPlainText(const QString &html, QHash<QString, int> *anchorWordOffsets = nullptr);
 
 } // namespace HtmlText

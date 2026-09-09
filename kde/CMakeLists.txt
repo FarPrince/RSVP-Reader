@@ -24,6 +24,7 @@ find_package(Qt6 6.4 REQUIRED COMPONENTS Core Network Sql DBus)
 add_library(rsvpcore STATIC
     src/RsvpChunk.h
     src/RsvpSettings.h
+    src/Chapter.h
     src/RsvpTokenizer.h
     src/RsvpTokenizer.cpp
     src/RsvpEngine.h
@@ -143,6 +144,8 @@ if(BUILD_QML_UI)
             qml/WordDisplay.qml
             qml/FocusFrame.qml
             qml/ThemePalette.qml
+            qml/DocumentView.qml
+            qml/ChapterDrawer.qml
     )
 
     install(TARGETS rsvp-reader DESTINATION ${CMAKE_INSTALL_BINDIR})
@@ -190,8 +193,10 @@ if(BUILD_TESTING_RSVP)
         RsvpTokenizerTest
         RsvpEngineTest
         RsvpMetricsTest
+        RsvpSeekTest
         ArticleExtractorTest
         DocumentExtractorTest
+        ChapterModelTest
         LibraryModelTest
         ScreenInhibitorTest
         SettingsStoreTest
