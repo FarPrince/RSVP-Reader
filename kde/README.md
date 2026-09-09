@@ -8,9 +8,30 @@ custom theme code to keep in sync with Plasma.
 
 - Adjustable words-per-minute, words-per-flash (chunk size), and pause
   behavior (sentence-end, comma, paragraph, long-word).
-- ORP (Optimal Recognition Point) pivot-letter highlighting.
-- Font family/size settings.
-- A reading library/history backed by SQLite, with resume-from-where-you-left-off.
+- ORP (Optimal Recognition Point) pivot-letter highlighting, held in a
+  **fixed pivot column** so the focus letter never drifts as words change.
+- Reedy/Spritz-style **focus frame**: guide rules above and below the word
+  band, a centre tick on the pivot column, and a thin inline progress bar.
+- Dimmed **trailing-context** preview of the next few words up to the end of
+  the sentence, plus a "N words left" readout beside the time estimate.
+- On-screen controls for the pivot column position and the word band's
+  vertical offset.
+- **Focus mode** — a distraction-free fullscreen single-column view
+  (toggle from the reader; exits back to the previous window state).
+- Theme options — **System / Light / Dark / Black (OLED)** applied to the
+  reading surfaces — plus an independent accent colour, on top of the
+  Breeze/Plasma chrome you get for free from Kirigami.
+- Reader font picker over every installed family (`Qt.fontFamilies()`),
+  with size.
+- A reading library/history backed by SQLite, with
+  resume-from-where-you-left-off (position saved on pause/finish/close),
+  and a keep-screen-awake inhibitor while reading.
+- **EPUB chapter navigation** — the table of contents (EPUB 3 `nav`, else
+  EPUB 2 NCX) is parsed into a collapsible two-level chapter drawer;
+  reading starts at the first real chapter, skipping front matter.
+- A scrollable **normal view** of the whole document: tap a paragraph to
+  start RSVP from there, with in-text search that jumps the reader to a
+  hit. Opens synced to the reader's current position.
 - Article extraction when you give it a URL: the bundled
   [`readeck/go-readability`](https://codeberg.org/readeck/go-readability)
   CLI (a line-by-line port of Mozilla's Readability.js, built from source at
@@ -91,9 +112,10 @@ ctest --test-dir build --output-on-failure
 ```
 
 **This is exactly how this project's own core logic was verified** — the
-`RsvpTokenizer`/`RsvpEngine`/`ArticleExtractor`/`DocumentExtractor`/`LibraryModel`
-test suite (5 QtTest executables) passes with `-Wall -Wextra` and no
-warnings. `DocumentExtractorTest` builds EPUB/DOCX fixtures in memory with
+`RsvpTokenizer`/`RsvpEngine`/`RsvpMetrics`/`RsvpSeek`/`ArticleExtractor`/
+`DocumentExtractor`/`ChapterModel`/`LibraryModel`/`SettingsStore`/
+`ScreenInhibitor` test suite (10 QtTest executables) passes with
+`-Wall -Wextra` and no warnings. `DocumentExtractorTest` builds EPUB/DOCX fixtures in memory with
 miniz's ZIP writer and asserts title, spine order, tab/`<br>` handling, and
 clean failure on non-zip / missing-part input. The Kirigami/QML desktop
 shell (`src/main.cpp`, `src/DocumentLoader.*`, everything
@@ -118,9 +140,16 @@ part to debug from.
   entry point that classifies raw input — URL, file, or text — and routes it.
 - `src/third_party/` — vendored [miniz](https://github.com/richgel999/miniz)
   (single-file ZIP reader/writer, MIT), used only by `DocumentExtractor`.
-- `qml/` — Kirigami UI: `Main.qml` (window + navigation + drop handling),
-  `LibraryPage.qml` (+ "Open file…" dialog), `ReaderPage.qml`,
-  `SettingsPage.qml`, `WordDisplay.qml`.
+- `qml/` — Kirigami UI: `Main.qml` (window + navigation + drop handling +
+  theme override + resume/keep-awake), `LibraryPage.qml` (+ "Open file…"
+  dialog), `ReaderPage.qml`, `SettingsPage.qml`, `WordDisplay.qml`
+  (fixed-pivot `TextMetrics` layout), `FocusFrame.qml` (guide rules + tick
+  + progress bar), `ThemePalette.qml` (the four reader palettes),
+  `DocumentView.qml` (scrollable normal view + search), `ChapterDrawer.qml`
+  (two-level table of contents).
+- `src/Chapter.h`, `src/ScreenInhibitor.*` — chapter model + JSON
+  round-trip (D), and the D-Bus screensaver inhibitor (B), both in the
+  KF6-free core.
 - `tests/` — QtTest suites for everything in `src/` that doesn't need KF6.
 - `packaging/` — `.desktop` file (with EPUB/DOCX MIME types), AppStream
   metadata, app icon.

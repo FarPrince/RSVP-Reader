@@ -51,19 +51,22 @@ build-verified:
   article extractor. Real `gradle test`, 26 passing assertions, zero
   warnings.
 - ✅ **`kde/` core library** (`RsvpEngine`, `RsvpTokenizer`, `ArticleExtractor`,
-  `LibraryModel`, `SettingsStore`, `SingleInstanceGuard`, `NotificationHelper`)
-  — real `cmake --build` + `ctest`, 4 QtTest suites, all passing, clean
-  under `-Wall -Wextra`. Buildable with `-DBUILD_QML_UI=OFF` wherever Qt6 is
+  `DocumentExtractor`, `LibraryModel`, `SettingsStore`, `ScreenInhibitor`,
+  `Chapter`, `SingleInstanceGuard`, `NotificationHelper`) — real
+  `cmake --build` + `ctest`, 10 QtTest suites, all passing, clean under
+  `-Wall -Wextra`. Buildable with `-DBUILD_QML_UI=OFF` wherever Qt6 is
   available, KDE Frameworks or not.
+- ✅ **`kde/qml/` + `kde/src/main.cpp`** (the Kirigami desktop shell) —
+  now built, packaged (`cpack -G RPM`), and run on a real Fedora KDE
+  machine (Qt 6.11, KF6 Kirigami 6.29). The `v0.1.4` reader-UX overhaul
+  (fixed pivot, focus frame, themes, font picker, focus mode, EPUB chapter
+  navigation, scrollable normal view + search) was spot-checked per batch
+  under Plasma but not click-tested end to end in one sustained session —
+  see [`CLAUDE.md`](CLAUDE.md).
 - ⚠️ **`android/app/`** (the actual Android app: Compose UI, Room, DataStore,
-  the manifest) — written and reviewed, **not compiled**, because the
-  Android Gradle Plugin and every AndroidX package live on Google's Maven
-  repo, which this environment's network policy blocked outright.
-- ⚠️ **`kde/qml/` + `kde/src/main.cpp`** (the Kirigami desktop shell) —
-  written against the current KF6 Kirigami QML API and reviewed carefully,
-  **not compiled or run**, because this container's Ubuntu base only has
-  KF5's Kirigami2 available, not KF6, and there's no real Plasma session
-  here to check the visuals against anyway.
+  the manifest) — builds a debug APK (AGP 8.11.2, Kotlin 2.2.21, JDK 21),
+  **not yet installed or run** on a device/emulator, and does **not** have
+  the KDE app's `v0.1.4` reader-UX features yet.
 
 Each subproject's README has the exact commands to build and verify the
 unverified half yourself (an Android SDK + network to Google's Maven for

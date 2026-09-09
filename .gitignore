@@ -12,3 +12,7 @@ kde/build*/
 
 # OS cruft
 .DS_Store
+
+# Test documents (copyrighted books etc. used for local testing)
+*.epub
+*.docx

@@ -17,6 +17,66 @@ on a Fedora KDE machine (Qt 6.11, KF6 Kirigami 6.29). The Android app now
 builds a debug APK (AGP 8.11.2, Kotlin 2.2.21, JDK 21) but has not been
 installed or run on a device/emulator.
 
+**KDE reader-UX overhaul → shipped in `v0.1.4` (Sep 2026), KDE only,
+Android unchanged.** A four-batch overhaul bringing the KDE reader to
+rough Reedy parity, per the approved plan
+`replicated-juggling-dijkstra.md`, delivered as four reviewed commits on
+`main` (each spot-checked by the user under a real Plasma session before
+the next started):
+
+- **A `a928005` — reader display.** Fixed pivot column (the ORP letter no
+  longer drifts), `FocusFrame.qml` guide rules + centre tick + inline
+  progress bar, dimmed trailing-sentence context, on-screen pivot-column
+  and vertical-offset sliders (with type-in %), "N words left" beside the
+  time estimate. Tokenizer now sets `RsvpChunk::isSentenceEnd` and pivots a
+  multi-word chunk on its first word.
+- **B `dfd03f6` + `e6aa8f9` — navigation & persistence.** Idempotent
+  `openReader`/`openSettings` (no more stacked pages), reading position
+  persisted on pause/finish/close/tray-quit and resumed on a plain
+  relaunch, `ScreenInhibitor` (`org.freedesktop.ScreenSaver` D-Bus) keeps
+  the screen awake while playing, and the previously-dead
+  `SettingsStore::save()` for engine settings is now wired.
+- **C `cd0db56` — theming & fonts.** System / Light / Dark / Black (OLED)
+  themes applied to the reading surfaces via a `ThemePalette.qml` +
+  per-role `Kirigami.Theme` overrides on the reader (not a page-level
+  override — that broke the transport icons), an independent accent
+  colour, a full `Qt.fontFamilies()` reader-font picker, Settings moved to
+  a centred `Kirigami.OverlaySheet`, window geometry remembered (first run
+  maximised), and a fullscreen single-column **Focus mode**. Focus-mode
+  exit repoints the restore geometry at the work area then
+  `showNormal(); showMaximized()` so KWin doesn't flash a windowed frame.
+- **D `8578ea3` — document navigation.** EPUB TOC parsing (EPUB 3
+  `<nav epub:type="toc">`, else EPUB 2 NCX) → `QVector<Chapter>` with
+  global `startWord` indices, `#fragment` anchors resolved to word offsets;
+  two-pass front-matter skip so reading starts at the first real chapter.
+  `RsvpEngine` gains `sourceText` / `chapters` / `currentChapter` /
+  `currentCharOffset` and `loadDocument` / `seekToWord` / `seekToChapter` /
+  `seekToCharOffset` — **the engine is the only text→position mapper; QML
+  never re-tokenizes.** `LibraryModel` gains `chaptersJson` /
+  `firstChapterStartWord` columns via a `PRAGMA table_info`-guarded
+  `ALTER TABLE` (nullable, `DEFAULT ''` — the 3-arg `addSession` binds a
+  null QString). New `DocumentView.qml` (scrollable normal view: tap a
+  paragraph to seek, in-text search, opens synced to the reader position)
+  and `ChapterDrawer.qml` (collapsible two-level chapter tree, per-entry
+  percent-through-book). Also fixed the library-row delete button (was
+  ~12px / invisible): explicit `Layout.preferredWidth/Height` + a
+  `Kirigami.Icon { source: "edit-delete" }` content item + bordered
+  background.
+
+rsvpcore test count went 5 → 10 suites (added `RsvpMetricsTest`,
+`RsvpSeekTest`, `ScreenInhibitorTest`, `SettingsStoreTest`,
+`ChapterModelTest`; extended `RsvpTokenizerTest`, `LibraryModelTest`,
+`DocumentExtractorTest`); all green, `-Wall -Wextra` clean, full
+`-DBUILD_QML_UI=ON` Kirigami build clean. Headless UI grab hooks in
+`main.cpp` are env-guarded (`RSVP_TEST_SHOT_DIR`, `RSVP_TEST_GEOMETRY`,
+`RSVP_TEST_OPEN_DOCVIEW`, `RSVP_TEST_OPEN_CHAPTERS`). **Not** done by
+Claude: a sustained click-through of every path in one Plasma session
+(each batch got a user spot-check and targeted screenshot verification via
+the real-display `RSVP_TEST_SHOT_DIR` harness — `grabWindow` works under
+real KWin but not `QT_QPA_PLATFORM=offscreen`; `kwin_wayland --virtual`
+hangs in this environment). Android has none of these features yet — that
+port is the next piece of work.
+
 **EPUB/DOCX + article-extraction work → shipped in `v0.1.3` (Sep 2026;
 `v0.1.1` and `v0.1.2` were pulled — the installed binary wouldn't launch, then couldn't open anything; see the
 QTP0001 fix below)** — adds `.epub`/`.docx` ingestion to both apps, in-app
@@ -246,9 +306,33 @@ cmake --build build -j$(nproc)       # runs `go install …/go-readability@v2.1.
 
 Full build (`-DBUILD_QML_UI=ON`) done with Go present: the custom target
 `go install`s `go-readability@v2.1.2`, `rsvp-reader` + the binary build,
-`ctest` 5/5, `cpack -G RPM` produces `rsvp-reader-0.1.3-1.x86_64.rpm` with
-`/usr/libexec/rsvp-reader/go-readability` inside. Attached to the `v0.1.3`
-GitHub release. Still to do — **launch it under Plasma and click-test**:
+`ctest` 10/10, `cpack -G RPM` produces `rsvp-reader-0.1.4-1.x86_64.rpm`
+with `/usr/libexec/rsvp-reader/go-readability` inside. Attached to the
+`v0.1.4` GitHub release. Still to do — **launch it under Plasma and
+click-test**:
+
+Reader-UX overhaul (`v0.1.4`, per-batch user spot-checks done, no sustained
+Claude click-through — see "Current status"):
+- Pivot letter holds a fixed column while words change; focus rules + tick
+  + inline progress bar render; trailing context dims and clears at
+  sentence ends without the band jumping.
+- Tap Settings twice / open a library row mid-read — no stacked pages.
+  Read, close to tray, relaunch with no args — resumes at the saved
+  position. Screen stays awake while playing, sleeps after pause/finish.
+  Change WPM, restart — persists.
+- Theme → Black (OLED): reader band pure black, text legible; back to
+  System restores Breeze live. Font picker: search, pick an installed
+  family, the flashed word uses it; "Use default" reverts.
+- Focus mode enters fullscreen single-column and exits straight back to
+  maximised (no windowed-frame flash).
+- Open a real multi-chapter EPUB: reading starts at chapter 1 not the
+  cover; the chapter drawer shows the two-level TOC and jumps correctly;
+  "Normal view" scrolls the whole text, opens at the reader's position,
+  tapping a paragraph starts RSVP there, search + "read from here" works.
+- Library rows show a working delete button that doesn't overlap the word
+  count.
+
+EPUB/article paths (unchanged since `v0.1.3`):
 - Open a news URL: article body is clean (go-readability path). Toggle
   "Use go-readability" off in Settings, reopen → C++ heuristic. Hide
   `build/go-readability`, reopen with the toggle on → graceful fallback, no
@@ -258,7 +342,7 @@ GitHub release. Still to do — **launch it under Plasma and click-test**:
 - `rsvp-reader /path/to/file.txt` now reads the **file** (regression fix).
 - `-DBUNDLE_GO_READABILITY=OFF` still configures/builds (heuristic-only);
   a missing `go` fails configure with the intended clear message.
-- `sudo dnf install ./rsvp-reader-0.1.3-*.rpm` on a clean box.
+- `sudo dnf install ./rsvp-reader-0.1.4-*.rpm` on a clean box.
 
 Still worth doing (unchanged from before), ideally click-tested under Plasma:
 - Drag a link or some selected text onto the window and it starts reading.
@@ -282,12 +366,14 @@ Produces `rsvp-reader-0.1.0-1.x86_64.rpm`. `rpm -qip`/`-qlp`/`--requires`
 all check out. Still untested: `sudo dnf install ./rsvp-reader-*.rpm` on a
 clean machine.
 
-### 4. GitHub release — ✅ `v0.1.0` cut, both artifacts attached
+### 4. GitHub release — ✅ `v0.1.0`, `v0.1.3`, `v0.1.4` cut
 
-`v0.1.0` has `rsvp-reader-0.1.0-1.x86_64.rpm` and `app-debug.apk` attached.
-Release notes flag that neither has been runtime-tested on real hardware
-yet. Re-cut or edit the notes once that's done. No CI/release-automation
-workflow in this repo (yet).
+`v0.1.0` has `rsvp-reader-0.1.0-1.x86_64.rpm` and `app-debug.apk` attached;
+`v0.1.3` — EPUB & DOCX support — `rsvp-reader-0.1.3-1.x86_64.rpm` + APK.
+`v0.1.4` — the KDE reader-UX overhaul — is **RPM only**
+(`rsvp-reader-0.1.4-1.x86_64.rpm`); the Android app is unchanged from
+`v0.1.3`. Release notes flag what has and hasn't been runtime-tested. No
+CI/release-automation workflow in this repo (yet).
 
 ## Notes for whoever does this
 
