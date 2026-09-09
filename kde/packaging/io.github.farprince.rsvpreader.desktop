@@ -6,6 +6,7 @@ Comment=Read text and articles fast with RSVP (Rapid Serial Visual Presentation)
 Exec=rsvp-reader %U
 Icon=io.github.farprince.rsvpreader
 Terminal=false
+StartupWMClass=io.github.farprince.rsvpreader
 Categories=Utility;TextTools;
 MimeType=text/plain;text/markdown;text/html;application/epub+zip;application/vnd.openxmlformats-officedocument.wordprocessingml.document;
 Keywords=rsvp;speed reading;reader;

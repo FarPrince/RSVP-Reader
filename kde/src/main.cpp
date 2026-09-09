@@ -33,9 +33,17 @@ int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("RSVP Reader"));
-    app.setApplicationVersion(QStringLiteral("0.1.3"));
+#ifdef RSVP_VERSION
+    app.setApplicationVersion(QStringLiteral(RSVP_VERSION));
+#endif
     app.setOrganizationDomain(QStringLiteral("github.io.farprince"));
     app.setDesktopFileName(QStringLiteral("io.github.farprince.rsvpreader"));
+    // Give the window an icon directly, so the Task Manager shows one even for an
+    // uninstalled dev build (no .desktop on XDG_DATA_DIRS for KWin to resolve the
+    // app_id against). When installed, the themed hicolor icon wins; the embedded
+    // SVG is the fallback.
+    app.setWindowIcon(QIcon::fromTheme(QStringLiteral("io.github.farprince.rsvpreader"),
+                                       QIcon(QStringLiteral(":/io.github.farprince.rsvpreader.svg"))));
     app.setQuitOnLastWindowClosed(false); // keep running in the tray after the window closes
 
     QCommandLineParser parser;

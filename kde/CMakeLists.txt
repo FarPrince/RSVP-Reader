@@ -89,6 +89,17 @@ if(BUILD_QML_UI)
         src/DocumentLoader.h
         src/DocumentLoader.cpp
     )
+    target_compile_definitions(rsvp-reader PRIVATE RSVP_VERSION="${PROJECT_VERSION}")
+
+    # Embed the app icon so an uninstalled build still has a Task Manager icon
+    # (QIcon::fromTheme fallback in main.cpp). BASE strips the packaging/ dir so
+    # the resource path is :/io.github.farprince.rsvpreader.svg.
+    qt_add_resources(rsvp-reader "appicon"
+        PREFIX "/"
+        BASE "packaging"
+        FILES packaging/io.github.farprince.rsvpreader.svg
+    )
+
     target_link_libraries(rsvp-reader PRIVATE
         rsvpcore
         rsvptray
