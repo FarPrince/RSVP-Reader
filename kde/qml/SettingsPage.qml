@@ -60,6 +60,7 @@ Kirigami.ScrollablePage {
 
         RowLayout {
             Kirigami.FormData.label: "Pivot column (%):"
+            Layout.fillWidth: true
             spacing: Kirigami.Units.largeSpacing
 
             Controls.Slider {
@@ -74,6 +75,7 @@ Kirigami.ScrollablePage {
             }
             Controls.SpinBox {
                 id: pivotSpin
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 5
                 from: 15
                 to: 60
                 value: Math.round(settingsStore.pivotFraction * 100)
@@ -83,6 +85,7 @@ Kirigami.ScrollablePage {
 
         RowLayout {
             Kirigami.FormData.label: "Vertical position (%):"
+            Layout.fillWidth: true
             spacing: Kirigami.Units.largeSpacing
 
             Controls.Slider {
@@ -97,6 +100,7 @@ Kirigami.ScrollablePage {
             }
             Controls.SpinBox {
                 id: verticalSpin
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 5
                 from: 0
                 to: 100
                 value: Math.round(settingsStore.readerVerticalFraction * 100)
