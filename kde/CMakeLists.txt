@@ -47,6 +47,8 @@ add_library(rsvpcore STATIC
     src/SingleInstanceGuard.cpp
     src/NotificationHelper.h
     src/NotificationHelper.cpp
+    src/ScreenInhibitor.h
+    src/ScreenInhibitor.cpp
     src/third_party/miniz.h
     src/third_party/miniz.c
 )
@@ -190,6 +192,7 @@ if(BUILD_TESTING_RSVP)
         ArticleExtractorTest
         DocumentExtractorTest
         LibraryModelTest
+        ScreenInhibitorTest
     )
         add_executable(${test_name} tests/${test_name}.cpp)
         target_link_libraries(${test_name} PRIVATE rsvpcore Qt6::Test)

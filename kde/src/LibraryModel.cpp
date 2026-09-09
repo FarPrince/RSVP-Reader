@@ -155,6 +155,22 @@ void LibraryModel::removeAt(int row)
     endRemoveRows();
 }
 
+QVariantMap LibraryModel::sessionById(qint64 id) const
+{
+    for (const auto &session : m_sessions) {
+        if (session.id == id) {
+            return {
+                {QStringLiteral("id"), session.id},
+                {QStringLiteral("title"), session.title},
+                {QStringLiteral("sourceUrl"), session.sourceUrl},
+                {QStringLiteral("text"), session.text},
+                {QStringLiteral("lastChunkIndex"), session.lastChunkIndex},
+            };
+        }
+    }
+    return {};
+}
+
 ReadingSession LibraryModel::sessionAt(int row) const
 {
     if (row < 0 || row >= m_sessions.size()) {

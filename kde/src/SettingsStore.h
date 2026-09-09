@@ -17,6 +17,7 @@ class SettingsStore : public QObject
     Q_PROPERTY(double pivotFraction READ pivotFraction WRITE setPivotFraction NOTIFY changed)
     Q_PROPERTY(double readerVerticalFraction READ readerVerticalFraction WRITE setReaderVerticalFraction NOTIFY changed)
     Q_PROPERTY(bool anchorFirstLetter READ anchorFirstLetter WRITE setAnchorFirstLetter NOTIFY changed)
+    Q_PROPERTY(qint64 lastSessionId READ lastSessionId WRITE setLastSessionId NOTIFY changed)
 
 public:
     /** `filePath` is an explicit INI file path (not QSettings' app-name-derived
@@ -51,6 +52,11 @@ public:
      *  of its ORP pivot letter. */
     bool anchorFirstLetter() const;
     void setAnchorFirstLetter(bool value);
+
+    /** Library id of the last session read, reopened on the next plain launch.
+     *  0 = none. */
+    qint64 lastSessionId() const;
+    void setLastSessionId(qint64 value);
 
 signals:
     void changed();

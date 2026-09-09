@@ -74,6 +74,7 @@ Kirigami.ScrollablePage {
             ]
 
             onClicked: {
+                applicationWindow().setCurrentSession(model.id);
                 rsvpEngine.loadText(model.text);
                 if (model.lastChunkIndex > 0) {
                     rsvpEngine.seekTo(model.lastChunkIndex);

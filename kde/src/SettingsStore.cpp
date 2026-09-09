@@ -119,3 +119,17 @@ void SettingsStore::setAnchorFirstLetter(bool value)
     m_settings.setValue(QStringLiteral("anchorFirstLetter"), value);
     emit changed();
 }
+
+qint64 SettingsStore::lastSessionId() const
+{
+    return m_settings.value(QStringLiteral("lastSessionId"), 0).toLongLong();
+}
+
+void SettingsStore::setLastSessionId(qint64 value)
+{
+    if (lastSessionId() == value) {
+        return;
+    }
+    m_settings.setValue(QStringLiteral("lastSessionId"), value);
+    emit changed();
+}

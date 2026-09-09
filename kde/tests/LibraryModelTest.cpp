@@ -33,6 +33,27 @@ private slots:
         QCOMPARE(model.data(index, LibraryModel::LastChunkIndexRole).toInt(), 2);
     }
 
+    void sessionByIdReturnsRowContent()
+    {
+        LibraryModel model(QStringLiteral(":memory:"), QStringLiteral("test-session-by-id"));
+        const qint64 id = model.addSession(QStringLiteral("Doc"), QStringLiteral("one two three"),
+                                           QStringLiteral("https://x.test"));
+        model.updateProgress(id, 1);
+
+        const QVariantMap row = model.sessionById(id);
+        QCOMPARE(row.value(QStringLiteral("title")).toString(), QStringLiteral("Doc"));
+        QCOMPARE(row.value(QStringLiteral("text")).toString(), QStringLiteral("one two three"));
+        QCOMPARE(row.value(QStringLiteral("sourceUrl")).toString(), QStringLiteral("https://x.test"));
+        QCOMPARE(row.value(QStringLiteral("lastChunkIndex")).toInt(), 1);
+    }
+
+    void sessionByIdIsEmptyForUnknownId()
+    {
+        LibraryModel model(QStringLiteral(":memory:"), QStringLiteral("test-session-by-id-missing"));
+        model.addSession(QStringLiteral("A"), QStringLiteral("text"));
+        QVERIFY(model.sessionById(999999).isEmpty());
+    }
+
     void removeAtDeletesTheRow()
     {
         LibraryModel model(QStringLiteral(":memory:"), QStringLiteral("test-remove-at"));

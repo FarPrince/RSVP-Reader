@@ -10,12 +10,33 @@ Kirigami.ApplicationWindow {
 
     pageStack.initialPage: libraryPageComponent
 
+    // Library id of the session currently open in the reader (0 = none). Its
+    // progress is written back to the library on pause / finish / close, and it
+    // is what a plain relaunch reopens.
+    property double currentSessionId: 0
+
     function openReader() {
+        if (pageStack.currentItem && pageStack.currentItem.objectName === "readerPage")
+            return
+        while (pageStack.depth > 1)
+            pageStack.pop()
         pageStack.push(readerPageComponent)
     }
 
     function openSettings() {
+        if (pageStack.currentItem && pageStack.currentItem.objectName === "settingsPage")
+            return
         pageStack.push(settingsPageComponent)
+    }
+
+    function setCurrentSession(id) {
+        root.currentSessionId = id
+        settingsStore.lastSessionId = id
+    }
+
+    function saveProgress() {
+        if (root.currentSessionId > 0)
+            libraryModel.updateProgress(root.currentSessionId, rsvpEngine.currentIndex)
     }
 
     // Hand any raw input -- a URL, a file path/URL, or a block of text -- to the
@@ -37,7 +58,7 @@ Kirigami.ApplicationWindow {
         const shownTitle = title && title.length > 0
             ? title
             : (src.length > 0 ? src : "Shared text")
-        libraryModel.addSession(shownTitle, text, src)
+        root.setCurrentSession(libraryModel.addSession(shownTitle, text, src))
         rsvpEngine.loadText(text)
     }
 
@@ -53,18 +74,45 @@ Kirigami.ApplicationWindow {
 
     Component {
         id: readerPageComponent
-        ReaderPage {}
+        ReaderPage { objectName: "readerPage" }
     }
 
     Component {
         id: settingsPageComponent
-        SettingsPage {}
+        SettingsPage { objectName: "settingsPage" }
     }
 
     Connections {
         target: rsvpEngine
         function onTextLoaded() {
             root.openReader()
+        }
+        function onPlayingChanged() {
+            if (rsvpEngine.isPlaying) {
+                screenInhibitor.inhibit()
+            } else {
+                screenInhibitor.release()
+                root.saveProgress()
+            }
+        }
+        function onFinished() {
+            screenInhibitor.release()
+            root.saveProgress()
+        }
+    }
+
+    // setQuitOnLastWindowClosed(false) keeps the process alive in the tray, so
+    // closing the window is a real exit point for the reading position.
+    onClosing: root.saveProgress()
+
+    Component.onCompleted: {
+        if (startupResumeId > 0) {
+            const s = libraryModel.sessionById(startupResumeId)
+            if (s && s.text && s.text.length > 0) {
+                root.setCurrentSession(startupResumeId)
+                rsvpEngine.loadText(s.text)
+                rsvpEngine.seekTo(s.lastChunkIndex)
+            }
         }
     }
 

@@ -13,6 +13,7 @@
 #include "LibraryModel.h"
 #include "NotificationHelper.h"
 #include "RsvpEngine.h"
+#include "ScreenInhibitor.h"
 #include "SettingsStore.h"
 #include "SingleInstanceGuard.h"
 #include "TrayIcon.h"
@@ -58,6 +59,15 @@ int main(int argc, char *argv[])
     RsvpEngine engine;
     engine.setSettings(settingsFromStore(settingsStore));
 
+    // Persist engine settings (WPM, chunk size, pause tuning) whenever they
+    // change -- SettingsStore::save() otherwise had no caller, so tuning was
+    // lost on restart.
+    QObject::connect(&engine, &RsvpEngine::settingsChanged, &settingsStore, [&]() {
+        settingsStore.save(engine.settings());
+    });
+
+    ScreenInhibitor screenInhibitor;
+
     const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     QDir().mkpath(dataDir);
     LibraryModel library(dataDir + QStringLiteral("/library.sqlite"), QStringLiteral("primary"));
@@ -73,6 +83,9 @@ int main(int argc, char *argv[])
     NotificationHelper notifications;
     TrayIcon tray;
 
+    // A plain launch (no text/URL argument) resumes the last session read.
+    const qint64 startupResumeId = initialArg.isEmpty() ? settingsStore.lastSessionId() : 0;
+
     QQmlApplicationEngine qmlEngine;
     qmlEngine.rootContext()->setContextProperty(QStringLiteral("rsvpEngine"), &engine);
     qmlEngine.rootContext()->setContextProperty(QStringLiteral("settingsStore"), &settingsStore);
@@ -80,8 +93,16 @@ int main(int argc, char *argv[])
     qmlEngine.rootContext()->setContextProperty(QStringLiteral("articleFetcher"), &fetcher);
     qmlEngine.rootContext()->setContextProperty(QStringLiteral("documentLoader"), &documentLoader);
     qmlEngine.rootContext()->setContextProperty(QStringLiteral("notificationHelper"), &notifications);
+    qmlEngine.rootContext()->setContextProperty(QStringLiteral("screenInhibitor"), &screenInhibitor);
+    qmlEngine.rootContext()->setContextProperty(QStringLiteral("startupResumeId"), startupResumeId);
 
-    QObject::connect(&tray, &TrayIcon::quitRequested, &app, &QApplication::quit);
+    QObject::connect(&tray, &TrayIcon::quitRequested, &qmlEngine, [&]() {
+        const auto roots = qmlEngine.rootObjects();
+        if (!roots.isEmpty()) {
+            QMetaObject::invokeMethod(roots.first(), "saveProgress");
+        }
+        app.quit();
+    });
     QObject::connect(&tray, &TrayIcon::readClipboardRequested, [&]() {
         const QString text = QGuiApplication::clipboard()->text();
         if (!text.isEmpty()) {

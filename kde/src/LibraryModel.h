@@ -4,6 +4,7 @@
 #include <QList>
 #include <QSqlDatabase>
 #include <QString>
+#include <QVariantMap>
 
 #include "ReadingSession.h"
 
@@ -39,6 +40,9 @@ public:
     Q_INVOKABLE qint64 addSession(const QString &title, const QString &text, const QString &sourceUrl = QString());
     Q_INVOKABLE void updateProgress(qint64 id, int chunkIndex);
     Q_INVOKABLE void removeAt(int row);
+    /** {id, title, sourceUrl, text, lastChunkIndex} for `id`, or an empty map
+     *  if there is no such session. Used to resume the last read on launch. */
+    Q_INVOKABLE QVariantMap sessionById(qint64 id) const;
     ReadingSession sessionAt(int row) const;
 
 private:
