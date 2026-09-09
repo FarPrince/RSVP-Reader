@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QObject>
+#include <QRect>
 #include <QSettings>
 #include <QString>
 
@@ -18,6 +19,11 @@ class SettingsStore : public QObject
     Q_PROPERTY(double readerVerticalFraction READ readerVerticalFraction WRITE setReaderVerticalFraction NOTIFY changed)
     Q_PROPERTY(bool anchorFirstLetter READ anchorFirstLetter WRITE setAnchorFirstLetter NOTIFY changed)
     Q_PROPERTY(qint64 lastSessionId READ lastSessionId WRITE setLastSessionId NOTIFY changed)
+    Q_PROPERTY(QRect windowGeometry READ windowGeometry WRITE setWindowGeometry NOTIFY changed)
+    Q_PROPERTY(bool windowMaximized READ windowMaximized WRITE setWindowMaximized NOTIFY changed)
+    Q_PROPERTY(QString themeName READ themeName WRITE setThemeName NOTIFY changed)
+    Q_PROPERTY(QString accentColor READ accentColor WRITE setAccentColor NOTIFY changed)
+    Q_PROPERTY(QString readerFontFamily READ readerFontFamily WRITE setReaderFontFamily NOTIFY changed)
 
 public:
     /** `filePath` is an explicit INI file path (not QSettings' app-name-derived
@@ -57,6 +63,31 @@ public:
      *  0 = none. */
     qint64 lastSessionId() const;
     void setLastSessionId(qint64 value);
+
+    /** Last non-maximized window geometry; empty/invalid if never saved. */
+    QRect windowGeometry() const;
+    void setWindowGeometry(const QRect &value);
+
+    /** Whether the window was maximized when last closed. Default true, so a
+     *  first run opens maximized. */
+    bool windowMaximized() const;
+    void setWindowMaximized(bool value);
+
+    /** UI colour scheme: "system" (follow Plasma), "light", "dark" or "black"
+     *  (OLED). Default "system". */
+    QString themeName() const;
+    void setThemeName(const QString &value);
+
+    /** Highlight/accent colour for the reader (pivot letter, focus tick,
+     *  progress fill), as a "#rrggbb" string. Empty = use the theme's own
+     *  highlight colour. */
+    QString accentColor() const;
+    void setAccentColor(const QString &value);
+
+    /** Installed font family for the flashed word. Empty = fall back to the
+     *  generic fontFamily ("sans"/"serif"/"monospace"). */
+    QString readerFontFamily() const;
+    void setReaderFontFamily(const QString &value);
 
 signals:
     void changed();

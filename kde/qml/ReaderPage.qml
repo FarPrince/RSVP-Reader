@@ -6,8 +6,57 @@ import org.kde.kirigami as Kirigami
 Kirigami.Page {
     id: page
     title: "Reading"
+    // The reader takes whatever width the library/settings columns leave.
+    Kirigami.ColumnView.fillWidth: true
+
+    // --- Theme -----------------------------------------------------------------
+    // "system" follows Plasma (colours come from the un-overridden window root);
+    // any other name forces a palette. The reading surfaces take these colours
+    // *directly* -- no Kirigami.Theme override on the page, which kept breaking
+    // the transport-button icons under some colour schemes.
+    readonly property bool _forcedTheme: settingsStore.themeName !== "system"
+    ThemePalette {
+        id: readerPalette
+        themeName: settingsStore.themeName
+    }
+    readonly property color _bgColor: _forcedTheme
+        ? readerPalette.backgroundColor : applicationWindow().systemBackgroundColor
+    readonly property color _fgColor: _forcedTheme
+        ? readerPalette.textColor : applicationWindow().systemTextColor
+    readonly property color _accentColor: settingsStore.accentColor.length > 0
+        ? settingsStore.accentColor
+        : (_forcedTheme ? readerPalette.highlightColor : applicationWindow().systemHighlightColor)
+
+    // --- Focus mode: reading pane only, full screen ---------------------------
+    property bool focusMode: false
+    function _enterFocusMode() {
+        const w = applicationWindow();
+        page.focusMode = true;
+        // Show a single column and make sure it's the reader.
+        try {
+            w.pageStack.columnView.columnResizeMode = Kirigami.ColumnView.SingleColumn;
+        } catch (e) {}
+        for (let i = w.pageStack.depth - 1; i >= 0; --i) {
+            const it = w.pageStack.get(i);
+            if (it && it.objectName === "readerPage") { w.pageStack.currentIndex = i; break; }
+        }
+        w.enterFocusWindow(); // snapshots the window state, then goes fullscreen
+    }
+    function _exitFocusMode() {
+        const w = applicationWindow();
+        page.focusMode = false;
+        try {
+            w.pageStack.columnView.columnResizeMode = Kirigami.ColumnView.FixedColumns;
+        } catch (e) {}
+        w.exitFocusWindow(); // restores the exact pre-focus size / maximized state
+    }
 
     actions: [
+        Kirigami.Action {
+            icon.name: page.focusMode ? "view-restore" : "view-fullscreen"
+            text: page.focusMode ? "Exit focus mode" : "Focus mode"
+            onTriggered: page.focusMode ? page._exitFocusMode() : page._enterFocusMode()
+        },
         Kirigami.Action {
             icon.name: "settings-configure"
             text: "Settings"
@@ -20,6 +69,14 @@ Kirigami.Page {
         const minutes = Math.floor(totalSeconds / 60);
         const seconds = totalSeconds % 60;
         return minutes + ":" + String(seconds).padStart(2, "0") + " remaining";
+    }
+
+    // Guarantee a solid fill behind the word band -- important for the OLED
+    // "black" theme, where any un-painted gap would show through.
+    Rectangle {
+        anchors.fill: parent
+        z: -1
+        color: page._bgColor
     }
 
     ColumnLayout {
@@ -56,6 +113,8 @@ Kirigami.Page {
                 wordCenterY: band.wordCenterY
                 wordHeight: wordDisplay.wordHeight
                 progress: rsvpEngine.progress
+                lineColor: page._fgColor
+                accentColor: page._accentColor
             }
 
             WordDisplay {
@@ -67,10 +126,13 @@ Kirigami.Page {
                 highlightOrp: settingsStore.highlightOrp
                 anchorFirstLetter: settingsStore.anchorFirstLetter
                 fontFamily: settingsStore.fontFamily
+                readerFontFamily: settingsStore.readerFontFamily
                 fontSizePx: settingsStore.fontSizeSp
                 pivotColumnX: band.pivotX
                 wordCenterY: band.wordCenterY
                 trailingText: rsvpEngine.trailingContext
+                textColor: page._fgColor
+                highlightColor: page._accentColor
             }
 
             Kirigami.Heading {
@@ -80,6 +142,7 @@ Kirigami.Page {
                 visible: rsvpEngine.isFinished
                 text: "Finished — tap restart to read again"
                 level: 3
+                color: page._fgColor
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
             }
@@ -88,6 +151,7 @@ Kirigami.Page {
         Controls.Label {
             Layout.alignment: Qt.AlignHCenter
             opacity: 0.7
+            color: page._fgColor
             text: page._remainingLabel() + "   •   " + rsvpEngine.wordsRemaining + " words left"
         }
 
@@ -97,23 +161,27 @@ Kirigami.Page {
 
             Controls.ToolButton {
                 icon.name: "media-playlist-repeat"
+                icon.color: page._fgColor
                 Controls.ToolTip.text: "Restart"
                 Controls.ToolTip.visible: hovered
                 onClicked: rsvpEngine.restart()
             }
             Controls.ToolButton {
                 icon.name: "media-skip-backward"
+                icon.color: page._fgColor
                 Controls.ToolTip.text: "Previous chunk"
                 Controls.ToolTip.visible: hovered
                 onClicked: rsvpEngine.stepBackward()
             }
             Controls.Button {
                 icon.name: rsvpEngine.isPlaying ? "media-playback-pause" : "media-playback-start"
+                icon.color: page._fgColor
                 text: rsvpEngine.isPlaying ? "Pause" : "Play"
                 onClicked: rsvpEngine.togglePlayPause()
             }
             Controls.ToolButton {
                 icon.name: "media-skip-forward"
+                icon.color: page._fgColor
                 Controls.ToolTip.text: "Next chunk"
                 Controls.ToolTip.visible: hovered
                 onClicked: rsvpEngine.stepForward()

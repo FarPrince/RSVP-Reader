@@ -1,19 +1,140 @@
 import QtQuick
+import QtQuick.Window
 import org.kde.kirigami as Kirigami
 
 Kirigami.ApplicationWindow {
     id: root
 
     title: "RSVP Reader"
-    width: 480
-    height: 720
+    width: 1100
+    height: 750
+    minimumWidth: Kirigami.Units.gridUnit * 20
+    minimumHeight: Kirigami.Units.gridUnit * 18
 
     pageStack.initialPage: libraryPageComponent
+
+    // --- Window geometry: remember size/position, else open maximized ---------
+    property bool _restoringGeometry: true
+    // Set while focus mode drives the window fullscreen and back, so the
+    // transient geometry never overwrites the user's saved state.
+    property bool _suppressGeomSave: false
+
+    function _saveWindowState() {
+        if (_suppressGeomSave)
+            return
+        settingsStore.windowMaximized = (root.visibility === Window.Maximized)
+        if (root.visibility === Window.Windowed)
+            settingsStore.windowGeometry = Qt.rect(root.x, root.y, root.width, root.height)
+    }
+    Component.onCompleted: {
+        const g = settingsStore.windowGeometry
+        if (!settingsStore.windowMaximized && g.width > 0 && g.height > 0) {
+            root.x = g.x; root.y = g.y; root.width = g.width; root.height = g.height
+        } else {
+            root.visibility = Window.Maximized
+        }
+        _restoringGeometry = false
+
+        if (startupResumeId > 0) {
+            const s = libraryModel.sessionById(startupResumeId)
+            if (s && s.text && s.text.length > 0) {
+                root.setCurrentSession(startupResumeId)
+                rsvpEngine.loadText(s.text)
+                rsvpEngine.seekTo(s.lastChunkIndex)
+            }
+        }
+    }
+    function _logWin(tag) {
+        if (uiTestMode)
+            console.warn("[win " + Date.now() % 100000 + "] " + tag
+                + " vis=" + visibility + " " + Math.round(width) + "x" + Math.round(height)
+                + " @" + Math.round(x) + "," + Math.round(y) + " suppress=" + _suppressGeomSave)
+    }
+    function debugToggleFocus() {
+        for (let i = 0; i < pageStack.depth; ++i) {
+            const it = pageStack.get(i)
+            if (it && it.objectName === "readerPage") {
+                it.focusMode ? it._exitFocusMode() : it._enterFocusMode()
+                return
+            }
+        }
+    }
+
+    onVisibilityChanged: {
+        _logWin("visibilityChanged")
+        if (!_restoringGeometry && !_suppressGeomSave) _saveWindowState()
+    }
+    onXChanged: if (!_restoringGeometry && !_suppressGeomSave && visibility === Window.Windowed) _geomSaveTimer.restart()
+    onYChanged: if (!_restoringGeometry && !_suppressGeomSave && visibility === Window.Windowed) _geomSaveTimer.restart()
+    onWidthChanged: { _logWin("widthChanged"); if (!_restoringGeometry && !_suppressGeomSave && visibility === Window.Windowed) _geomSaveTimer.restart() }
+    onHeightChanged: { _logWin("heightChanged"); if (!_restoringGeometry && !_suppressGeomSave && visibility === Window.Windowed) _geomSaveTimer.restart() }
+    Timer {
+        id: _geomSaveTimer
+        interval: 400
+        onTriggered: if (!root._suppressGeomSave) root._saveWindowState()
+    }
+
+    // --- Focus mode window handling (called from ReaderPage) -----------------
+    // Focus mode goes fullscreen; leaving it always returns to maximized.
+    Timer {
+        id: _focusSettleTimer
+        interval: 700 // ignore the compositor's resize churn, then resume persistence
+        onTriggered: root._suppressGeomSave = false
+    }
+    function enterFocusWindow() {
+        _logWin("enterFocusWindow")
+        _suppressGeomSave = true
+        _focusSettleTimer.stop()
+        root.showFullScreen()
+    }
+    function exitFocusWindow() {
+        _logWin("exitFocusWindow")
+        // KWin won't take a direct fullscreen -> maximized change; it has to pass
+        // through the normal state. If focus was entered from a windowed window,
+        // that normal geometry is the small windowed size, and KWin sometimes
+        // paints it for a beat before the maximize lands -- the "windowed then
+        // maximizes" flash. Assigning a size to a still-fullscreen window sets
+        // its *restore* geometry, so point that at the full work area first:
+        // showNormal() then paints at maximized size and the intermediate frame
+        // is invisible whether or not KWin coalesces the two changes.
+        root.x = Screen.virtualX
+        root.y = Screen.virtualY
+        root.width = Screen.desktopAvailableWidth
+        root.height = Screen.desktopAvailableHeight
+        root.showNormal()
+        root.showMaximized()
+        settingsStore.windowMaximized = true
+        _focusSettleTimer.restart()
+    }
 
     // Library id of the session currently open in the reader (0 = none). Its
     // progress is written back to the library on pause / finish / close, and it
     // is what a plain relaunch reopens.
     property double currentSessionId: 0
+
+    // The window root carries no Kirigami.Theme override, so these are the true
+    // system colours -- the reader reads them for its "system" theme without
+    // risking a self-referential binding.
+    readonly property color systemBackgroundColor: Kirigami.Theme.backgroundColor
+    readonly property color systemTextColor: Kirigami.Theme.textColor
+    readonly property color systemHighlightColor: Kirigami.Theme.highlightColor
+
+    // True while a reader page is anywhere on the stack -- lets the library hide
+    // its (now redundant) Settings action.
+    property bool readerOpen: false
+    function _recomputeReaderOpen() {
+        let open = false
+        for (let i = 0; i < pageStack.depth; ++i) {
+            const it = pageStack.get(i)
+            if (it && it.objectName === "readerPage") { open = true; break }
+        }
+        root.readerOpen = open
+    }
+    Connections {
+        target: root.pageStack
+        function onDepthChanged() { root._recomputeReaderOpen() }
+        function onCurrentIndexChanged() { root._recomputeReaderOpen() }
+    }
 
     function openReader() {
         if (pageStack.currentItem && pageStack.currentItem.objectName === "readerPage")
@@ -24,9 +145,7 @@ Kirigami.ApplicationWindow {
     }
 
     function openSettings() {
-        if (pageStack.currentItem && pageStack.currentItem.objectName === "settingsPage")
-            return
-        pageStack.push(settingsPageComponent)
+        settingsSheet.open()
     }
 
     function setCurrentSession(id) {
@@ -77,9 +196,9 @@ Kirigami.ApplicationWindow {
         ReaderPage { objectName: "readerPage" }
     }
 
-    Component {
-        id: settingsPageComponent
-        SettingsPage { objectName: "settingsPage" }
+    // Settings is a centred modal sheet, not a column-view page.
+    SettingsPage {
+        id: settingsSheet
     }
 
     Connections {
@@ -103,17 +222,9 @@ Kirigami.ApplicationWindow {
 
     // setQuitOnLastWindowClosed(false) keeps the process alive in the tray, so
     // closing the window is a real exit point for the reading position.
-    onClosing: root.saveProgress()
-
-    Component.onCompleted: {
-        if (startupResumeId > 0) {
-            const s = libraryModel.sessionById(startupResumeId)
-            if (s && s.text && s.text.length > 0) {
-                root.setCurrentSession(startupResumeId)
-                rsvpEngine.loadText(s.text)
-                rsvpEngine.seekTo(s.lastChunkIndex)
-            }
-        }
+    onClosing: {
+        root.saveProgress()
+        root._saveWindowState()
     }
 
     Connections {

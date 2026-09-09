@@ -13,7 +13,11 @@ Item {
     property bool highlightOrp: true
     // pin (and highlight) the first letter instead of the ORP pivot letter.
     property bool anchorFirstLetter: false
+    // Generic family key ("sans"/"serif"/"monospace"); the fallback when no
+    // specific installed family is chosen.
     property string fontFamily: "sans"
+    // A specific installed family name; wins over `fontFamily` when non-empty.
+    property string readerFontFamily: ""
     property int fontSizePx: 42
     // x (in this item's coordinates) where the anchored letter's centre sits.
     property real pivotColumnX: width * 0.35
@@ -21,6 +25,9 @@ Item {
     property real wordCenterY: height / 2
     // dimmed sentence remainder shown after the word.
     property string trailingText: ""
+    // Colours (themed by the reader; default to the Kirigami palette).
+    property color textColor: Kirigami.Theme.textColor
+    property color highlightColor: Kirigami.Theme.highlightColor
 
     implicitWidth: label.implicitWidth
     implicitHeight: label.implicitHeight
@@ -30,6 +37,7 @@ Item {
     readonly property real wordHeight: label.implicitHeight
 
     readonly property string _resolvedFontFamily: {
+        if (readerFontFamily.length > 0) return readerFontFamily;
         if (fontFamily === "serif") return "serif";
         if (fontFamily === "monospace") return "monospace";
         return "sans-serif";
@@ -51,7 +59,7 @@ Item {
         const before = root.text.substring(0, i);
         const pivot = root.text.charAt(i);
         const after = root.text.substring(i + 1);
-        return before + "<font color=\"" + Kirigami.Theme.highlightColor + "\"><b>" + pivot + "</b></font>" + after;
+        return before + "<font color=\"" + root.highlightColor + "\"><b>" + pivot + "</b></font>" + after;
     }
 
     // Measured on the *plain* substrings (not the RichText markup) so the
@@ -77,7 +85,7 @@ Item {
         textFormat: Text.RichText
         font.family: root._resolvedFontFamily
         font.pixelSize: root.fontSizePx
-        color: Kirigami.Theme.textColor
+        color: root.textColor
         horizontalAlignment: Text.AlignLeft
         wrapMode: Text.NoWrap
     }
@@ -91,7 +99,7 @@ Item {
         text: root.trailingText
         font.family: root._resolvedFontFamily
         font.pixelSize: root.fontSizePx
-        color: Kirigami.Theme.textColor
+        color: root.textColor
         opacity: 0.35
         wrapMode: Text.NoWrap
         elide: Text.ElideRight

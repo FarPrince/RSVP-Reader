@@ -133,3 +133,73 @@ void SettingsStore::setLastSessionId(qint64 value)
     m_settings.setValue(QStringLiteral("lastSessionId"), value);
     emit changed();
 }
+
+QRect SettingsStore::windowGeometry() const
+{
+    return m_settings.value(QStringLiteral("windowGeometry")).toRect();
+}
+
+void SettingsStore::setWindowGeometry(const QRect &value)
+{
+    if (windowGeometry() == value) {
+        return;
+    }
+    m_settings.setValue(QStringLiteral("windowGeometry"), value);
+    emit changed();
+}
+
+bool SettingsStore::windowMaximized() const
+{
+    return m_settings.value(QStringLiteral("windowMaximized"), true).toBool();
+}
+
+void SettingsStore::setWindowMaximized(bool value)
+{
+    if (windowMaximized() == value) {
+        return;
+    }
+    m_settings.setValue(QStringLiteral("windowMaximized"), value);
+    emit changed();
+}
+
+QString SettingsStore::themeName() const
+{
+    return m_settings.value(QStringLiteral("themeName"), QStringLiteral("system")).toString();
+}
+
+void SettingsStore::setThemeName(const QString &value)
+{
+    if (themeName() == value) {
+        return;
+    }
+    m_settings.setValue(QStringLiteral("themeName"), value);
+    emit changed();
+}
+
+QString SettingsStore::accentColor() const
+{
+    return m_settings.value(QStringLiteral("accentColor"), QString()).toString();
+}
+
+void SettingsStore::setAccentColor(const QString &value)
+{
+    if (accentColor() == value) {
+        return;
+    }
+    m_settings.setValue(QStringLiteral("accentColor"), value);
+    emit changed();
+}
+
+QString SettingsStore::readerFontFamily() const
+{
+    return m_settings.value(QStringLiteral("readerFontFamily"), QString()).toString();
+}
+
+void SettingsStore::setReaderFontFamily(const QString &value)
+{
+    if (readerFontFamily() == value) {
+        return;
+    }
+    m_settings.setValue(QStringLiteral("readerFontFamily"), value);
+    emit changed();
+}

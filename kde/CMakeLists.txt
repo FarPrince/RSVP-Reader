@@ -142,6 +142,7 @@ if(BUILD_QML_UI)
             qml/SettingsPage.qml
             qml/WordDisplay.qml
             qml/FocusFrame.qml
+            qml/ThemePalette.qml
     )
 
     install(TARGETS rsvp-reader DESTINATION ${CMAKE_INSTALL_BINDIR})
@@ -193,6 +194,7 @@ if(BUILD_TESTING_RSVP)
         DocumentExtractorTest
         LibraryModelTest
         ScreenInhibitorTest
+        SettingsStoreTest
     )
         add_executable(${test_name} tests/${test_name}.cpp)
         target_link_libraries(${test_name} PRIVATE rsvpcore Qt6::Test)

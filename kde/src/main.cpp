@@ -5,7 +5,9 @@
 #include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QQuickWindow>
 #include <QStandardPaths>
+#include <QTimer>
 #include <QUrl>
 
 #include "ArticleFetcher.h"
@@ -95,6 +97,8 @@ int main(int argc, char *argv[])
     qmlEngine.rootContext()->setContextProperty(QStringLiteral("notificationHelper"), &notifications);
     qmlEngine.rootContext()->setContextProperty(QStringLiteral("screenInhibitor"), &screenInhibitor);
     qmlEngine.rootContext()->setContextProperty(QStringLiteral("startupResumeId"), startupResumeId);
+    qmlEngine.rootContext()->setContextProperty(QStringLiteral("uiTestMode"),
+        qEnvironmentVariableIsSet("RSVP_TEST_FOCUS_CYCLE"));
 
     QObject::connect(&tray, &TrayIcon::quitRequested, &qmlEngine, [&]() {
         const auto roots = qmlEngine.rootObjects();
@@ -138,6 +142,61 @@ int main(int argc, char *argv[])
 
     if (!initialArg.isEmpty()) {
         documentLoader.open(initialArg);
+    }
+
+    // --- Headless UI test harness (env-guarded; no effect in normal use) -------
+    // RSVP_TEST_SHOT_DIR: grab the window to <dir>/shot.png every second.
+    // RSVP_TEST_OPEN_SETTINGS=1: open the Settings page shortly after launch.
+    // RSVP_TEST_GEOMETRY=WxH: resize the window after launch.
+    if (auto *win = qobject_cast<QQuickWindow *>(qmlEngine.rootObjects().constFirst())) {
+        auto applyGeom = [win](const QString &spec) {
+            const auto wh = spec.split(QLatin1Char('x'));
+            if (wh.size() == 2) {
+                win->setVisibility(QWindow::Windowed);
+                win->setGeometry(0, 0, wh[0].toInt(), wh[1].toInt());
+            }
+        };
+        if (const QString geom = qEnvironmentVariable("RSVP_TEST_GEOMETRY"); !geom.isEmpty()) {
+            QTimer::singleShot(500, win, [applyGeom, geom]() { applyGeom(geom); });
+            QTimer::singleShot(1500, win, [applyGeom, geom]() { applyGeom(geom); });
+        }
+        // RSVP_TEST_RESIZE=WxH@ms[,WxH@ms...]: schedule follow-up resizes.
+        if (const QString seq = qEnvironmentVariable("RSVP_TEST_RESIZE"); !seq.isEmpty()) {
+            for (const QString &step : seq.split(QLatin1Char(','))) {
+                const auto parts = step.split(QLatin1Char('@'));
+                if (parts.size() == 2) {
+                    const QString sz = parts[0];
+                    QTimer::singleShot(parts[1].toInt(), win, [applyGeom, sz]() { applyGeom(sz); });
+                }
+            }
+        }
+        if (qEnvironmentVariableIntValue("RSVP_TEST_OPEN_SETTINGS") == 1) {
+            QTimer::singleShot(700, win, [win]() { QMetaObject::invokeMethod(win, "openSettings"); });
+        }
+        // RSVP_TEST_FOCUS_CYCLE=1: toggle focus mode on at 2s, off at 5s, quit at 8s,
+        // with window-state transitions logged (see uiTestMode in Main.qml).
+        if (qEnvironmentVariableIntValue("RSVP_TEST_FOCUS_CYCLE") == 1) {
+            QTimer::singleShot(2000, win, [win]() {
+                qWarning("[test] toggle focus ON");
+                QMetaObject::invokeMethod(win, "debugToggleFocus");
+            });
+            QTimer::singleShot(5000, win, [win]() {
+                qWarning("[test] toggle focus OFF");
+                QMetaObject::invokeMethod(win, "debugToggleFocus");
+            });
+            QTimer::singleShot(8000, qApp, []() { qApp->quit(); });
+        }
+        if (const QString shotDir = qEnvironmentVariable("RSVP_TEST_SHOT_DIR"); !shotDir.isEmpty()) {
+            auto *t = new QTimer(win);
+            auto *n = new int(0);
+            QObject::connect(t, &QTimer::timeout, win, [win, shotDir, n]() {
+                const QImage img = win->grabWindow();
+                if (!img.isNull()) {
+                    img.save(QStringLiteral("%1/shot-%2.png").arg(shotDir).arg((*n)++ % 20, 2, 10, QLatin1Char('0')));
+                }
+            });
+            t->start(800);
+        }
     }
 
     return app.exec();

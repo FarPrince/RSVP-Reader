@@ -17,6 +17,8 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             icon.name: "settings-configure"
             text: "Settings"
+            // Redundant once the reader is open -- it has its own Settings action.
+            visible: !applicationWindow().readerOpen
             onTriggered: applicationWindow().openSettings()
         }
     ]
