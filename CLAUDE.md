@@ -331,6 +331,9 @@ Claude click-through — see "Current status"):
   tapping a paragraph starts RSVP there, search + "read from here" works.
 - Library rows show a working delete button that doesn't overlap the word
   count.
+- Task Manager shows the app icon (window icon is now set from an embedded
+  SVG with a `QIcon::fromTheme` lookup first — `e516951`; verify both the
+  `dnf install`ed build and a run-in-place `./build/rsvp-reader`).
 
 EPUB/article paths (unchanged since `v0.1.3`):
 - Open a news URL: article body is clean (go-readability path). Toggle
