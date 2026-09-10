@@ -29,6 +29,8 @@ class SettingsRepository(private val context: Context) {
         val FONT_FAMILY = stringPreferencesKey("font_family")
         val FONT_SIZE = intPreferencesKey("font_size")
         val HIGHLIGHT_ORP = booleanPreferencesKey("highlight_orp")
+        val PIVOT_FRACTION = doublePreferencesKey("pivot_fraction")
+        val READER_OFFSET_FRACTION = doublePreferencesKey("reader_offset_fraction")
     }
 
     val settingsFlow: Flow<RsvpSettings> = context.settingsDataStore.data.map { prefs ->
@@ -45,6 +47,8 @@ class SettingsRepository(private val context: Context) {
                 ?: ReaderFontFamily.SANS_SERIF,
             fontSizeSp = prefs[Keys.FONT_SIZE] ?: 42,
             highlightOrp = prefs[Keys.HIGHLIGHT_ORP] ?: true,
+            pivotFraction = prefs[Keys.PIVOT_FRACTION] ?: 0.35,
+            readerOffsetFraction = prefs[Keys.READER_OFFSET_FRACTION] ?: 0.0,
         )
     }
 
@@ -61,6 +65,8 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.FONT_FAMILY] = settings.fontFamily.name
             prefs[Keys.FONT_SIZE] = settings.fontSizeSp
             prefs[Keys.HIGHLIGHT_ORP] = settings.highlightOrp
+            prefs[Keys.PIVOT_FRACTION] = settings.pivotFraction
+            prefs[Keys.READER_OFFSET_FRACTION] = settings.readerOffsetFraction
         }
     }
 }

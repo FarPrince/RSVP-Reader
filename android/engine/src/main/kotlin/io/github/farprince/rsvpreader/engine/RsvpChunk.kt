@@ -11,4 +11,6 @@ data class RsvpChunk(
     val delayMillis: Long,
     val isParagraphEnd: Boolean,
     val sourceWordRange: IntRange,
+    /** True when the chunk's last word ends with `.`, `!`, or `?` (mirrors `RsvpChunk::isSentenceEnd` on the KDE side). */
+    val isSentenceEnd: Boolean = false,
 )

@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import io.github.farprince.rsvpreader.engine.AppTheme
 import io.github.farprince.rsvpreader.engine.ReaderFontFamily
 import io.github.farprince.rsvpreader.ui.MainViewModel
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -117,6 +118,25 @@ fun SettingsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
                 checked = settings.highlightOrp,
                 onCheckedChange = { checked ->
                     viewModel.updateSettings { it.copy(highlightOrp = checked) }
+                },
+            )
+
+            LabeledSlider(
+                label = "Pivot column: ${(settings.pivotFraction * 100).roundToInt()}% from left",
+                value = settings.pivotFraction.toFloat(),
+                range = 0.15f..0.6f,
+                steps = 0,
+                onValueChange = { f ->
+                    viewModel.updateSettings { it.copy(pivotFraction = f.toDouble().coerceIn(0.1, 0.6)) }
+                },
+            )
+            LabeledSlider(
+                label = "Reader vertical position: ${(settings.readerOffsetFraction * 100).roundToInt()}%",
+                value = settings.readerOffsetFraction.toFloat(),
+                range = -0.4f..0.4f,
+                steps = 0,
+                onValueChange = { f ->
+                    viewModel.updateSettings { it.copy(readerOffsetFraction = f.toDouble().coerceIn(-0.4, 0.4)) }
                 },
             )
 

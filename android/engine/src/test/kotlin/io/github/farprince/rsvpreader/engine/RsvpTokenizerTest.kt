@@ -82,4 +82,31 @@ class RsvpTokenizerTest {
         assertEquals(2 until 4, chunks[1].sourceWordRange)
         assertEquals(4 until 5, chunks[2].sourceWordRange)
     }
+
+    @Test
+    fun `isSentenceEnd is set only for chunks whose last word ends in sentence punctuation`() {
+        val chunks = RsvpTokenizer.tokenize("Wait here. Stop! Really? almost done", RsvpSettings(chunkSize = 1))
+        assertEquals(listOf("Wait", "here.", "Stop!", "Really?", "almost", "done"), chunks.map { it.displayText })
+        assertEquals(
+            listOf(false, true, true, true, false, false),
+            chunks.map { it.isSentenceEnd },
+        )
+    }
+
+    @Test
+    fun `isSentenceEnd keys off the last word of a multi-word chunk`() {
+        val chunks = RsvpTokenizer.tokenize("one two. three four", RsvpSettings(chunkSize = 2))
+        assertEquals(listOf("one two.", "three four"), chunks.map { it.displayText })
+        assertEquals(listOf(true, false), chunks.map { it.isSentenceEnd })
+    }
+
+    @Test
+    fun `multi-word chunk pivots on its first word, not the joined text`() {
+        // "extraordinarily" alone would pivot at index 4; "the extraordinarily"
+        // joined would pivot deep inside. First-word pivot must give index 1 ("the").
+        val chunks = RsvpTokenizer.tokenize("the extraordinarily long", RsvpSettings(chunkSize = 2))
+        assertEquals("the extraordinarily", chunks[0].displayText)
+        assertEquals(RsvpTokenizer.computeOrpIndex("the"), chunks[0].orpIndex)
+        assertEquals(1, chunks[0].orpIndex)
+    }
 }

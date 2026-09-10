@@ -32,6 +32,33 @@ class RsvpEngine(chunks: List<RsvpChunk> = emptyList()) {
     val progress: Float
         get() = if (chunks.isEmpty()) 0f else min(currentIndex + 1, chunks.size).toFloat() / chunks.size
 
+    /** Words from the current chunk to the end (Σ of remaining `sourceWordRange` sizes). 0 once finished. */
+    val wordsRemaining: Int
+        get() = chunks.drop(currentIndex.coerceAtLeast(0)).sumOf { it.sourceWordRange.count() }
+
+    /** Total source words across the whole document. */
+    val totalWords: Int
+        get() = chunks.lastOrNull()?.sourceWordRange?.last?.plus(1) ?: 0
+
+    /**
+     * Dimmed preview of the words immediately after the current chunk, up to the
+     * next sentence/paragraph end or [maxChars], whichever comes first. Empty when
+     * the current chunk itself closes a sentence or paragraph. Mirrors
+     * `RsvpEngine::trailingContext` on the KDE side.
+     */
+    fun trailingContext(maxChars: Int = 90): String {
+        val current = chunks.getOrNull(currentIndex) ?: return ""
+        if (current.isSentenceEnd || current.isParagraphEnd) return ""
+        val sb = StringBuilder()
+        for (i in currentIndex + 1 until chunks.size) {
+            val chunk = chunks[i]
+            if (sb.isNotEmpty()) sb.append(' ')
+            sb.append(chunk.displayText)
+            if (chunk.isSentenceEnd || chunk.isParagraphEnd || sb.length >= maxChars) break
+        }
+        return sb.toString()
+    }
+
     fun play() {
         if (chunks.isNotEmpty() && !isFinished) isPlaying = true
     }

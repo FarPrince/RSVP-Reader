@@ -41,6 +41,8 @@ data class ReaderUiState(
     val remainingMillis: Long = 0L,
     val isLoading: Boolean = false,
     val loadError: String? = null,
+    val wordsRemaining: Int = 0,
+    val trailingContext: String = "",
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -264,6 +266,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             isFinished = engine.isFinished,
             remainingMillis = engine.remainingMillis(),
             isLoading = false,
+            wordsRemaining = engine.wordsRemaining,
+            trailingContext = engine.trailingContext(),
         )
     }
 }

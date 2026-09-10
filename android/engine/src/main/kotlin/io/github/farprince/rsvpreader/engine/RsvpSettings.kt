@@ -13,11 +13,17 @@ data class RsvpSettings(
     val fontFamily: ReaderFontFamily = ReaderFontFamily.SANS_SERIF,
     val fontSizeSp: Int = 42,
     val highlightOrp: Boolean = true,
+    /** Horizontal position of the fixed pivot column, as a fraction of the reader band width. */
+    val pivotFraction: Double = 0.35,
+    /** Vertical shift of the reader band, as a fraction of its height (negative = up). */
+    val readerOffsetFraction: Double = 0.0,
 ) {
     init {
         require(wordsPerMinute in 60..1500) { "wordsPerMinute out of range: $wordsPerMinute" }
         require(chunkSize in 1..6) { "chunkSize out of range: $chunkSize" }
         require(fontSizeSp in 16..96) { "fontSizeSp out of range: $fontSizeSp" }
+        require(pivotFraction in 0.1..0.6) { "pivotFraction out of range: $pivotFraction" }
+        require(readerOffsetFraction in -0.4..0.4) { "readerOffsetFraction out of range: $readerOffsetFraction" }
     }
 
     /** Base per-word delay implied by [wordsPerMinute], before punctuation/length adjustments. */

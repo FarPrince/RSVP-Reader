@@ -32,8 +32,9 @@ object RsvpTokenizer {
                 var delayMillis = settings.baseDelayMillisPerWord * group.size
 
                 val trailingChar = group.last().trimEnd().lastOrNull()
+                val endsSentence = trailingChar != null && sentenceEndChars.contains(trailingChar)
                 delayMillis *= when {
-                    trailingChar != null && sentenceEndChars.contains(trailingChar) -> settings.sentenceEndPauseMultiplier
+                    endsSentence -> settings.sentenceEndPauseMultiplier
                     trailingChar != null && softPauseChars.contains(trailingChar) -> settings.commaPauseMultiplier
                     else -> 1.0
                 }
@@ -49,10 +50,14 @@ object RsvpTokenizer {
 
                 chunks += RsvpChunk(
                     displayText = displayText,
-                    orpIndex = computeOrpIndex(displayText),
+                    // Pivot on the first word of the group, not the whole joined
+                    // chunk: a fixed on-screen pivot column reads best tracking the
+                    // start of a multi-word flash rather than drifting into it.
+                    orpIndex = computeOrpIndex(group.first()),
                     delayMillis = delayMillis.toLong().coerceAtLeast(1),
                     isParagraphEnd = isLastGroupInParagraph,
                     sourceWordRange = globalWordIndex until (globalWordIndex + group.size),
+                    isSentenceEnd = endsSentence,
                 )
 
                 globalWordIndex += group.size
