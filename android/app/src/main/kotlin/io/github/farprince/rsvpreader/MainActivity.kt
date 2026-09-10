@@ -1,14 +1,21 @@
 package io.github.farprince.rsvpreader
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
@@ -42,7 +49,14 @@ class MainActivity : ComponentActivity() {
                 handleIncomingIntent(intent, vm)
             }
             LaunchedEffect(vm) {
-                vm.navigateToReader.collect { navController.navigate(ROUTE_READER) }
+                vm.navigateToReader.collect {
+                    // A fresh share/open should land on a single Reader entry, not
+                    // stack one per invocation on top of the Library.
+                    navController.navigate(ROUTE_READER) {
+                        popUpTo(ROUTE_LIBRARY)
+                        launchSingleTop = true
+                    }
+                }
             }
 
             RsvpReaderTheme(appTheme = settings.theme) {
@@ -50,15 +64,24 @@ class MainActivity : ComponentActivity() {
                     composable(ROUTE_LIBRARY) {
                         LibraryScreen(
                             viewModel = vm,
-                            onOpenReader = { navController.navigate(ROUTE_READER) },
-                            onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
+                            onOpenReader = {
+                                navController.navigate(ROUTE_READER) {
+                                    popUpTo(ROUTE_LIBRARY)
+                                    launchSingleTop = true
+                                }
+                            },
+                            onOpenSettings = {
+                                navController.navigate(ROUTE_SETTINGS) { launchSingleTop = true }
+                            },
                         )
                     }
                     composable(ROUTE_READER) {
                         ReaderScreen(
                             viewModel = vm,
                             onBack = { navController.popBackStack() },
-                            onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
+                            onOpenSettings = {
+                                navController.navigate(ROUTE_SETTINGS) { launchSingleTop = true }
+                            },
                         )
                     }
                     composable(ROUTE_SETTINGS) {
@@ -94,5 +117,31 @@ class MainActivity : ComponentActivity() {
                 intent.data?.let { vm.ingestUri(it) }
             }
         }
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+/**
+ * Holds `FLAG_KEEP_SCREEN_ON` on the hosting window while [enabled] is true and
+ * clears it otherwise (and on leaving composition). The Android analog of the
+ * KDE app's `ScreenInhibitor` — call it from the reader with `enabled =
+ * ui.isPlaying` so the screen only stays awake during active playback.
+ */
+@Composable
+fun KeepScreenOn(enabled: Boolean) {
+    val context = LocalContext.current
+    DisposableEffect(enabled) {
+        val window = context.findActivity()?.window
+        if (enabled) {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
 }

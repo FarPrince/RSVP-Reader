@@ -19,6 +19,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +35,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.github.farprince.rsvpreader.KeepScreenOn
 import io.github.farprince.rsvpreader.ui.MainViewModel
 import io.github.farprince.rsvpreader.ui.components.FocusFrame
 import io.github.farprince.rsvpreader.ui.components.PlaybackControls
@@ -52,6 +57,20 @@ fun ReaderScreen(
     val density = LocalDensity.current
 
     var bandSize by remember { mutableStateOf(IntSize.Zero) }
+
+    // Keep the screen awake only while actually playing (Android's ScreenInhibitor).
+    KeepScreenOn(enabled = ui.isPlaying)
+
+    // Save the reading position (and stop the ticker) when the app is backgrounded,
+    // mirroring the KDE app persisting on window close.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) viewModel.pause()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     Scaffold(
         topBar = {

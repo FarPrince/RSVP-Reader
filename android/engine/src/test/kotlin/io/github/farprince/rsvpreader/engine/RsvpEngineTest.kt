@@ -48,6 +48,32 @@ class RsvpEngineTest {
     }
 
     @Test
+    fun `pause after several advances leaves the position exactly where playback stopped`() {
+        val engine = RsvpEngine(chunksOf("a", "b", "c", "d", "e"))
+        engine.play()
+        engine.advance()
+        engine.advance()
+        engine.advance() // now on "d"
+        engine.pause()
+        assertFalse(engine.isPlaying)
+        assertEquals(3, engine.currentIndex)
+        assertEquals("d", engine.currentChunk?.displayText)
+        // and it stays put — the lifecycle ON_STOP pause relies on this
+        engine.advance()
+        assertEquals(3, engine.currentIndex)
+    }
+
+    @Test
+    fun `advancing past the end finishes and stops playing`() {
+        val engine = RsvpEngine(chunksOf("a", "b"))
+        engine.play()
+        engine.advance() // "b"
+        assertNull(engine.advance()) // past the end
+        assertTrue(engine.isFinished)
+        assertFalse(engine.isPlaying)
+    }
+
+    @Test
     fun `restart resets to the first chunk and pauses`() {
         val engine = RsvpEngine(chunksOf("a", "b", "c"))
         engine.play()

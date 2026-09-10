@@ -62,6 +62,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var tickerJob: Job? = null
     private var activeSession: ReadingSession? = null
 
+    /** Last chunk index written to the library, so [persistProgress] can skip redundant writes. */
+    private var lastPersistedIndex: Int = -1
+
     private val _uiState = MutableStateFlow(ReaderUiState())
     val uiState: StateFlow<ReaderUiState> = _uiState
 
@@ -159,6 +162,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             createdAtEpochMillis = System.currentTimeMillis(),
         )
         activeSession = session
+        lastPersistedIndex = -1
         val chunks = RsvpTokenizer.tokenize(session.text, settings.value)
         engine.updateChunks(chunks, preservePosition = false)
         _uiState.value = ReaderUiState(title = session.title, isLoading = false)
@@ -176,6 +180,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val chunks = RsvpTokenizer.tokenize(session.text, settings.value)
         engine.updateChunks(chunks, preservePosition = false)
         engine.seekTo(session.lastChunkIndex)
+        lastPersistedIndex = engine.currentIndex // already stored as this on disk
         _uiState.value = ReaderUiState(title = session.title)
         publishState()
         _navigateToReader.tryEmit(Unit)
@@ -195,6 +200,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         engine.pause()
         tickerJob?.cancel()
         publishState()
+        persistProgress()
     }
 
     fun togglePlayPause() {
@@ -255,7 +261,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun persistProgress() {
         val session = activeSession ?: return
         if (session.id == 0L) return
-        viewModelScope.launch { libraryRepository.updateProgress(session.id, engine.currentIndex) }
+        val index = engine.currentIndex
+        if (index == lastPersistedIndex) return
+        lastPersistedIndex = index
+        viewModelScope.launch { libraryRepository.updateProgress(session.id, index) }
     }
 
     private fun publishState() {
