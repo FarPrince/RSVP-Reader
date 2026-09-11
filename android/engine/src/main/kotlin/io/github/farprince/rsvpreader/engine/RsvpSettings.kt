@@ -13,12 +13,14 @@ data class RsvpSettings(
     val fontFamily: ReaderFontFamily = ReaderFontFamily.SANS_SERIF,
     val fontSizeSp: Int = 42,
     val highlightOrp: Boolean = true,
+    /** Pin (and highlight) the word's first letter at the fixed column instead of its ORP pivot letter. */
+    val anchorFirstLetter: Boolean = false,
     /** Horizontal position of the fixed pivot column, as a fraction of the reader band width. */
     val pivotFraction: Double = 0.35,
     /** Vertical shift of the reader band, as a fraction of its height (negative = up). */
     val readerOffsetFraction: Double = 0.0,
     /** Seed color for the app's Material theme, as 0xAARRGGBB. 0 means "follow Material You / dynamic". */
-    val accentArgb: Long = 0xFFF2A93BL,
+    val accentArgb: Long = 0L,
     /** Key of a bundled reader typeface (see `res/font` on the app side), or "" to use [fontFamily] instead. */
     val readerTypeface: String = "",
 ) {

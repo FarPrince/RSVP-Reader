@@ -1,0 +1,8 @@
+<resources>
+    <!-- Dark-mode counterpart of values/themes.xml, same reasoning: only needs
+         to exist so the window's initial background isn't white while the
+         system is in dark mode, before Compose's own theme (RsvpReaderTheme,
+         which additionally keeps the window background in sync at runtime)
+         takes over. -->
+    <style name="Theme.RsvpReader" parent="android:Theme.Material.NoActionBar" />
+</resources>

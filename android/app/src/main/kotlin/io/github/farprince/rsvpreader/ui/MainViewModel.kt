@@ -159,7 +159,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun loadFromUrl(url: String) {
         _uiState.value = _uiState.value.copy(isLoading = true, loadError = null)
         viewModelScope.launch {
-            val article = runCatching { articleFetcher.fetch(url) }
+            // articleFetcher.fetch() is a blocking OkHttp call -- viewModelScope defaults to
+            // Dispatchers.Main, so without this it throws NetworkOnMainThreadException on every
+            // shared URL (e.g. Chrome's "Share" sends the page URL as plain text).
+            val article = runCatching { withContext(Dispatchers.IO) { articleFetcher.fetch(url) } }
             article.onSuccess {
                 loadText(title = it.title.ifBlank { url }, text = it.text, sourceUrl = url)
             }.onFailure {
@@ -243,18 +246,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         publishState()
     }
 
-    fun stepForward() {
+    fun skipToNextSentence() {
         pause()
-        engine.stepForward()
+        engine.skipToNextSentence()
         publishState()
         persistProgress()
     }
 
-    fun stepBackward() {
+    fun skipToPreviousSentence() {
         pause()
-        engine.stepBackward()
+        engine.skipToPreviousSentence()
         publishState()
         persistProgress()
+    }
+
+    fun skipToNextParagraph() {
+        pause()
+        engine.skipToNextParagraph()
+        publishState()
+        persistProgress()
+    }
+
+    fun skipToPreviousParagraph() {
+        pause()
+        engine.skipToPreviousParagraph()
+        publishState()
+        persistProgress()
+    }
+
+    /** Dismisses a load failure (e.g. a failed shared-URL fetch) after the UI has shown it. */
+    fun clearLoadError() {
+        _uiState.value = _uiState.value.copy(loadError = null)
     }
 
     fun seekTo(index: Int) {
@@ -283,14 +305,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Applies a settings change and re-tokenizes the active text at the same read-through position. */
     fun updateSettings(transform: (RsvpSettings) -> RsvpSettings) {
         viewModelScope.launch {
-            val updated = transform(settings.value)
+            val previous = settings.value
+            val updated = transform(previous)
             settingsRepository.save(updated)
-            val session = activeSession ?: return@launch
-            val chunks = RsvpTokenizer.tokenize(session.text, updated)
-            engine.updateChunks(chunks, preservePosition = true)
+            // Only re-tokenize (an O(document length) pass) when a field that
+            // actually affects chunk boundaries/delays changed -- pivotFraction,
+            // readerOffsetFraction, fontSizeSp, theme, accent, fonts etc. are pure
+            // rendering values the tokenizer never looks at (mirrors the KDE app,
+            // where those same properties live on SettingsStore, not RsvpEngine's
+            // settings, so they never touch its tokenizer either). Retokenizing on
+            // every tick of a dragged slider is what made those sliders feel laggy.
+            if (affectsTokenization(previous, updated)) {
+                val session = activeSession
+                if (session != null) {
+                    val chunks = RsvpTokenizer.tokenize(session.text, updated)
+                    engine.updateChunks(chunks, preservePosition = true)
+                }
+            }
             publishState()
         }
     }
+
+    private fun affectsTokenization(old: RsvpSettings, updated: RsvpSettings): Boolean =
+        old.wordsPerMinute != updated.wordsPerMinute ||
+            old.chunkSize != updated.chunkSize ||
+            old.sentenceEndPauseMultiplier != updated.sentenceEndPauseMultiplier ||
+            old.commaPauseMultiplier != updated.commaPauseMultiplier ||
+            old.paragraphPauseMultiplier != updated.paragraphPauseMultiplier ||
+            old.longWordThreshold != updated.longWordThreshold ||
+            old.longWordExtraMillisPerChar != updated.longWordExtraMillisPerChar
 
     private fun scheduleTick() {
         tickerJob?.cancel()

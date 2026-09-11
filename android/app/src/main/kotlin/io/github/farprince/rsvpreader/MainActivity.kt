@@ -10,6 +10,9 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -64,7 +67,18 @@ class MainActivity : ComponentActivity() {
             }
 
             RsvpReaderTheme(appTheme = settings.theme, accentArgb = settings.accentArgb) {
-                NavHost(navController = navController, startDestination = ROUTE_LIBRARY) {
+                // Plain crossfade, not the default slide -- a sliding transition leaves a
+                // gap at the leading/trailing edge for a frame that isn't covered by
+                // either screen, exposing the raw (light) window background underneath
+                // and reading as a flash of white, especially on a dark theme.
+                NavHost(
+                    navController = navController,
+                    startDestination = ROUTE_LIBRARY,
+                    enterTransition = { fadeIn(animationSpec = tween(180)) },
+                    exitTransition = { fadeOut(animationSpec = tween(180)) },
+                    popEnterTransition = { fadeIn(animationSpec = tween(180)) },
+                    popExitTransition = { fadeOut(animationSpec = tween(180)) },
+                ) {
                     composable(ROUTE_LIBRARY) {
                         LibraryScreen(
                             viewModel = vm,

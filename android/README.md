@@ -8,13 +8,24 @@ OLED themes), integrated with the Android sharesheet.
 
 - Adjustable words-per-minute, words-per-flash (chunk size), and pause
   behavior (sentence-end, comma, paragraph, long-word).
-- ORP (Optimal Recognition Point) pivot-letter highlighting.
+- ORP (Optimal Recognition Point) pivot-letter highlighting, or "Hold in
+  place: First letter" to always anchor the word's first letter instead.
 - Font family/size and Light/Dark/System/**OLED (Black)** theme, with
-  Material You dynamic color on Android 12+ or a chosen accent swatch.
+  Material You dynamic color on Android 12+ or a chosen accent swatch (the
+  same 9-colour palette as the KDE app) — plus a launcher icon that follows
+  Android 13+ Material You icon theming.
 - A small curated set of bundled reading typefaces (Atkinson Hyperlegible,
   Literata, Lexend — see **Bundled fonts** below) alongside the generic
-  sans/serif/monospace picker, and a fullscreen single-column Focus mode.
-- A reading library/history (Room), with resume-from-where-you-left-off.
+  sans/serif/monospace picker, both previewed in their own typeface in
+  Settings, and a fullscreen single-column Focus mode.
+- Settings shows a **live preview** of the flashed word as font size,
+  pivot column, and vertical position change, and a **"Reset to
+  defaults"** button.
+- Arrow-button navigation skips by **sentence** (tap) or **paragraph**
+  (hold) instead of a single chunk — much faster to skim with.
+- A reading library/history (Room), with resume-from-where-you-left-off
+  and each row showing time left to finish at the current WPM (e.g.
+  "12:30 (40%)") rather than a raw word count.
 - Article extraction when the shared content is a URL, via
   [Readability4J](https://github.com/dankito/Readability4J) — a faithful
   Kotlin port of Mozilla's Readability.js — with the old hand-rolled
@@ -115,10 +126,10 @@ cd android
 ./gradlew :engine:test     # RSVP engine, tokenizer, seek/chapters, article + document extraction
 ```
 
-As of the v0.1.4 reader-UX port this is 65 JUnit 5 tests across 8 suites:
-`RsvpTokenizerTest`, `RsvpEngineTest`, `RsvpMetricsTest`, `RsvpSeekTest`,
-`ChapterModelTest`, `ArticleExtractorTest`, `DocumentExtractorTest`,
-`RsvpSettingsTest`. The `DocumentExtractor`/`ChapterModelTest` tests build
+As of the post-`v0.1.4` feedback fixes this is 71 JUnit 5 tests across 9
+suites: `RsvpTokenizerTest`, `RsvpEngineTest`, `RsvpMetricsTest`,
+`RsvpSeekTest`, `RsvpSkipTest`, `ChapterModelTest`, `ArticleExtractorTest`,
+`DocumentExtractorTest`, `RsvpSettingsTest`. The `DocumentExtractor`/`ChapterModelTest` tests build
 EPUB/DOCX fixtures in memory with `ZipOutputStream` and cover title/body
 extraction, spine order, NCX and EPUB3 nav table-of-contents parsing,
 `#fragment` anchor resolution, the front-matter skip heuristic, and clean

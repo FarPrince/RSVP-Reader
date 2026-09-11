@@ -37,6 +37,7 @@ fun WordDisplay(
     text: String,
     orpIndex: Int,
     highlightOrp: Boolean,
+    anchorFirstLetter: Boolean,
     fontFamily: ReaderFontFamily,
     fontSizeSp: Int,
     pivotColumnX: Float,
@@ -57,12 +58,15 @@ fun WordDisplay(
     )
 
     val clampedOrpIndex = orpIndex.coerceIn(0, (text.length - 1).coerceAtLeast(0))
+    // The letter actually pinned to the column and highlighted: the ORP pivot,
+    // or always the first letter when anchorFirstLetter is on.
+    val anchorIndex = if (anchorFirstLetter) 0 else clampedOrpIndex
 
     // Measure the *plain* substrings (not the highlighted markup) so the bold
     // pivot span can't distort the widths used to place the fixed column.
     val measurer = rememberTextMeasurer()
-    val preText = if (text.isEmpty()) "" else text.substring(0, clampedOrpIndex)
-    val pivotText = if (text.isEmpty()) "" else text[clampedOrpIndex].toString()
+    val preText = if (text.isEmpty()) "" else text.substring(0, anchorIndex)
+    val pivotText = if (text.isEmpty()) "" else text[anchorIndex].toString()
     val preWidth = if (preText.isEmpty()) 0 else measurer.measure(preText, style).size.width
     val pivotWidth = if (pivotText.isEmpty()) 0 else measurer.measure(pivotText, style).size.width
 
@@ -72,7 +76,7 @@ fun WordDisplay(
 
     val annotated = buildAnnotatedString {
         text.forEachIndexed { index, char ->
-            if (highlightOrp && text.isNotEmpty() && index == clampedOrpIndex) {
+            if (highlightOrp && text.isNotEmpty() && index == anchorIndex) {
                 withStyle(SpanStyle(color = pivotColor, fontWeight = FontWeight.Bold)) { append(char) }
             } else {
                 append(char)

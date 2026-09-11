@@ -187,6 +187,40 @@ class RsvpEngine(chunks: List<RsvpChunk> = emptyList()) {
         return currentChunk
     }
 
+    /** Index of the first chunk of the unit (sentence/paragraph) containing [index]. */
+    private fun indexOfUnitStart(index: Int, isUnitEnd: (RsvpChunk) -> Boolean): Int {
+        var i = index
+        while (i > 0 && !isUnitEnd(chunks[i - 1])) i--
+        return i
+    }
+
+    /** Jumps to the first chunk of the next unit (sentence/paragraph), or the last chunk if already in the last one. */
+    private fun skipToNextUnit(isUnitEnd: (RsvpChunk) -> Boolean): RsvpChunk? {
+        if (chunks.isEmpty()) return null
+        var i = currentIndex
+        while (i < chunks.size - 1 && !isUnitEnd(chunks[i])) i++
+        if (i < chunks.size - 1) i++
+        currentIndex = i
+        return currentChunk
+    }
+
+    /**
+     * Jumps to the start of the current unit (sentence/paragraph), or to the start of the
+     * *previous* one if already sitting at the current unit's start -- the usual media-player
+     * "previous track" behaviour.
+     */
+    private fun skipToPreviousUnit(isUnitEnd: (RsvpChunk) -> Boolean): RsvpChunk? {
+        if (chunks.isEmpty()) return null
+        val start = indexOfUnitStart(currentIndex, isUnitEnd)
+        currentIndex = if (start == currentIndex && start > 0) indexOfUnitStart(start - 1, isUnitEnd) else start
+        return currentChunk
+    }
+
+    fun skipToNextSentence(): RsvpChunk? = skipToNextUnit { it.isSentenceEnd }
+    fun skipToPreviousSentence(): RsvpChunk? = skipToPreviousUnit { it.isSentenceEnd }
+    fun skipToNextParagraph(): RsvpChunk? = skipToNextUnit { it.isParagraphEnd }
+    fun skipToPreviousParagraph(): RsvpChunk? = skipToPreviousUnit { it.isParagraphEnd }
+
     /**
      * Advances one chunk if currently playing. Returns the new current chunk,
      * or null once the end has been reached (playback stops automatically).

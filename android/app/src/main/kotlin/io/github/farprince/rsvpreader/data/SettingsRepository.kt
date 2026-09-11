@@ -30,6 +30,7 @@ class SettingsRepository(private val context: Context) {
         val FONT_FAMILY = stringPreferencesKey("font_family")
         val FONT_SIZE = intPreferencesKey("font_size")
         val HIGHLIGHT_ORP = booleanPreferencesKey("highlight_orp")
+        val ANCHOR_FIRST_LETTER = booleanPreferencesKey("anchor_first_letter")
         val PIVOT_FRACTION = doublePreferencesKey("pivot_fraction")
         val READER_OFFSET_FRACTION = doublePreferencesKey("reader_offset_fraction")
         val ACCENT_ARGB = longPreferencesKey("accent_argb")
@@ -50,9 +51,10 @@ class SettingsRepository(private val context: Context) {
                 ?: ReaderFontFamily.SANS_SERIF,
             fontSizeSp = prefs[Keys.FONT_SIZE] ?: 42,
             highlightOrp = prefs[Keys.HIGHLIGHT_ORP] ?: true,
+            anchorFirstLetter = prefs[Keys.ANCHOR_FIRST_LETTER] ?: false,
             pivotFraction = prefs[Keys.PIVOT_FRACTION] ?: 0.35,
             readerOffsetFraction = prefs[Keys.READER_OFFSET_FRACTION] ?: 0.0,
-            accentArgb = prefs[Keys.ACCENT_ARGB] ?: 0xFFF2A93BL,
+            accentArgb = prefs[Keys.ACCENT_ARGB] ?: 0L,
             readerTypeface = prefs[Keys.READER_TYPEFACE] ?: "",
         )
     }
@@ -70,6 +72,7 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.FONT_FAMILY] = settings.fontFamily.name
             prefs[Keys.FONT_SIZE] = settings.fontSizeSp
             prefs[Keys.HIGHLIGHT_ORP] = settings.highlightOrp
+            prefs[Keys.ANCHOR_FIRST_LETTER] = settings.anchorFirstLetter
             prefs[Keys.PIVOT_FRACTION] = settings.pivotFraction
             prefs[Keys.READER_OFFSET_FRACTION] = settings.readerOffsetFraction
             prefs[Keys.ACCENT_ARGB] = settings.accentArgb

@@ -1,5 +1,6 @@
 package io.github.farprince.rsvpreader.ui.theme
 
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
@@ -9,9 +10,12 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import io.github.farprince.rsvpreader.engine.AppTheme
+import io.github.farprince.rsvpreader.findActivity
 
 private val SeedPrimary = Color(0xFFF2A93B)
 
@@ -57,6 +61,18 @@ fun RsvpReaderTheme(
 
     if (appTheme == AppTheme.BLACK) {
         colorScheme = colorScheme.toBlack()
+    }
+
+    // The Activity window's own background is a fixed white NoActionBar theme
+    // (see themes.xml) -- fine as an initial cold-start color, but any Compose
+    // navigation crossfade blends its outgoing/incoming screens *over* it, so a
+    // white window background shows through as a flash on every dark-themed
+    // transition. Keeping the window background in sync with the resolved
+    // scheme removes that regardless of which of the four app themes is active.
+    val activity = LocalContext.current.findActivity()
+    val backgroundArgb = colorScheme.background.toArgb()
+    SideEffect {
+        activity?.window?.setBackgroundDrawable(ColorDrawable(backgroundArgb))
     }
 
     MaterialTheme(

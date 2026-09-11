@@ -3,8 +3,11 @@ package io.github.farprince.rsvpreader.ui.screens
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
@@ -14,8 +17,11 @@ import androidx.compose.material.icons.filled.Article
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -32,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -104,32 +111,58 @@ fun ReaderScreen(
 
     Scaffold(
         topBar = {
-            if (!focusMode) {
-                TopAppBar(
-                    title = { Text(ui.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    navigationIcon = {
+            // Always rendered (fixed height either way) so the Focus toggle never
+            // jumps position and the word band below never resizes when toggling
+            // focus mode. Only the title and the other actions hide their content.
+            TopAppBar(
+                title = {
+                    if (!focusMode) {
+                        // Give the title the whole row: everything else but Focus
+                        // lives behind the overflow menu instead of its own icon.
+                        Text(ui.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                },
+                navigationIcon = {
+                    if (!focusMode) {
                         IconButton(onClick = onBack) {
                             Icon(Icons.Default.ArrowBack, contentDescription = "Back")
                         }
-                    },
-                    actions = {
-                        if (ui.chapters.isNotEmpty()) {
-                            IconButton(onClick = onOpenChapters) {
-                                Icon(Icons.Default.TableChart, contentDescription = "Chapters")
+                    }
+                },
+                actions = {
+                    if (!focusMode) {
+                        var menuExpanded by remember { mutableStateOf(false) }
+                        IconButton(onClick = { menuExpanded = true }) {
+                            Icon(Icons.Default.MoreVert, contentDescription = "More")
+                        }
+                        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                            if (ui.chapters.isNotEmpty()) {
+                                DropdownMenuItem(
+                                    text = { Text("Chapters") },
+                                    leadingIcon = { Icon(Icons.Default.TableChart, contentDescription = null) },
+                                    onClick = { menuExpanded = false; onOpenChapters() },
+                                )
                             }
+                            DropdownMenuItem(
+                                text = { Text("Normal view") },
+                                leadingIcon = { Icon(Icons.Default.Article, contentDescription = null) },
+                                onClick = { menuExpanded = false; onOpenDocumentView() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Settings") },
+                                leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                                onClick = { menuExpanded = false; onOpenSettings() },
+                            )
                         }
-                        IconButton(onClick = onOpenDocumentView) {
-                            Icon(Icons.Default.Article, contentDescription = "Normal view")
-                        }
-                        IconButton(onClick = { focusMode = true }) {
-                            Icon(Icons.Default.Fullscreen, contentDescription = "Focus mode")
-                        }
-                        IconButton(onClick = onOpenSettings) {
-                            Icon(Icons.Default.Settings, contentDescription = "Settings")
-                        }
-                    },
-                )
-            }
+                    }
+                    IconButton(onClick = { focusMode = !focusMode }) {
+                        Icon(
+                            if (focusMode) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                            contentDescription = if (focusMode) "Exit focus mode" else "Focus mode",
+                        )
+                    }
+                },
+            )
         },
     ) { padding ->
         Column(
@@ -139,17 +172,15 @@ fun ReaderScreen(
                 .padding(padding)
                 .padding(16.dp),
         ) {
-            if (focusMode) {
-                IconButton(onClick = { focusMode = false }, modifier = Modifier.align(Alignment.End)) {
-                    Icon(Icons.Default.FullscreenExit, contentDescription = "Exit focus mode")
-                }
-            }
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
                     .onSizeChanged { bandSize = it }
                     .combinedClickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null, // no ripple over the flashed word -- tap/hold here is
+                        // a reading gesture, not a button press, and the ripple was distracting.
                         onClick = { viewModel.togglePlayPause() },
                         onLongClick = { if (focusMode) focusMode = false },
                     ),
@@ -192,6 +223,7 @@ fun ReaderScreen(
                         text = ui.chunk?.displayText.orEmpty(),
                         orpIndex = ui.chunk?.orpIndex ?: 0,
                         highlightOrp = settings.highlightOrp,
+                        anchorFirstLetter = settings.anchorFirstLetter,
                         fontFamily = settings.fontFamily,
                         fontSizeSp = settings.fontSizeSp,
                         pivotColumnX = pivotColumnX,
@@ -202,22 +234,24 @@ fun ReaderScreen(
                 }
             }
 
-            if (!focusMode) {
-                Text(
-                    text = footerLabel(ui.remainingMillis, ui.wordsRemaining, ui.currentChapterTitle),
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth(),
-                    textAlign = TextAlign.Center,
+            // Always present (never removed from the tree) and only faded/disabled
+            // for focus mode, so the band above keeps the exact same weighted
+            // height -- and thus the exact same text position -- either way.
+            Column(modifier = Modifier.alpha(if (focusMode) 0f else 1f)) {
+                ReaderFooter(
+                    chapterTitle = ui.currentChapterTitle,
+                    remainingMillis = ui.remainingMillis,
+                    wordsRemaining = ui.wordsRemaining,
                 )
-
                 PlaybackControls(
                     isPlaying = ui.isPlaying,
+                    enabled = !focusMode,
                     onRestart = viewModel::restart,
-                    onStepBackward = viewModel::stepBackward,
+                    onSkipPreviousSentence = viewModel::skipToPreviousSentence,
+                    onSkipPreviousParagraph = viewModel::skipToPreviousParagraph,
                     onTogglePlayPause = viewModel::togglePlayPause,
-                    onStepForward = viewModel::stepForward,
+                    onSkipNextSentence = viewModel::skipToNextSentence,
+                    onSkipNextParagraph = viewModel::skipToNextParagraph,
                     modifier = Modifier.padding(top = 8.dp),
                 )
             }
@@ -225,10 +259,48 @@ fun ReaderScreen(
     }
 }
 
-private fun footerLabel(remainingMillis: Long, wordsRemaining: Int, chapterTitle: String): String {
-    val totalSeconds = remainingMillis / 1000
-    val minutes = totalSeconds / 60
-    val seconds = totalSeconds % 60
-    val base = "%d:%02d remaining   •   %d words left".format(minutes, seconds, wordsRemaining)
-    return if (chapterTitle.isNotEmpty()) "$chapterTitle   •   $base" else base
+/**
+ * Chapter title (ellipsized, left) + a tight "•" + the time/words remaining
+ * stacked in two lines (right) -- keeps both numbers readable without
+ * truncating a long chapter title on a single crowded line.
+ */
+@Composable
+private fun ReaderFooter(chapterTitle: String, remainingMillis: Long, wordsRemaining: Int) {
+    val timeLabel = "${formatDuration(remainingMillis / 1000)} remaining"
+    val wordsLabel = "${"%,d".format(wordsRemaining)} words left"
+
+    // Arrangement.spacedBy(space, alignment) both centers the whole cluster as one
+    // block (a plain Row defaults to Arrangement.Start, which left-hugs it) *and*
+    // puts an equal gap on both sides of "•" -- a one-sided Modifier.padding on
+    // just the trailing column made that gap asymmetric.
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (chapterTitle.isNotEmpty()) {
+            Text(
+                chapterTitle,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Text("•", style = MaterialTheme.typography.bodySmall)
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(timeLabel, style = MaterialTheme.typography.bodySmall)
+            Text(wordsLabel, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+/** "h:mm:ss" (no leading zero on hours). Shared formatting convention with
+ *  LibraryScreen's per-row time-left label and the KDE app's equivalents. */
+private fun formatDuration(totalSeconds: Long): String {
+    val s = totalSeconds.coerceAtLeast(0)
+    val hours = s / 3600
+    val minutes = (s % 3600) / 60
+    val seconds = s % 60
+    return "%d:%02d:%02d".format(hours, minutes, seconds)
 }

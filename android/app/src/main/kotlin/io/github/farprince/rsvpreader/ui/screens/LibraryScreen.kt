@@ -25,10 +25,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,7 +41,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.unit.dp
 import io.github.farprince.rsvpreader.engine.ReadingSession
+import io.github.farprince.rsvpreader.engine.RsvpSettings
 import io.github.farprince.rsvpreader.ui.MainViewModel
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -48,8 +53,20 @@ fun LibraryScreen(
     onOpenSettings: () -> Unit,
 ) {
     val sessions by viewModel.library.collectAsState()
+    val settings by viewModel.settings.collectAsState()
+    val ui by viewModel.uiState.collectAsState()
     val clipboard = LocalClipboardManager.current
     var showPasteDialog by remember { mutableStateOf(false) }
+
+    // Surfaces a failed share/URL ingest (e.g. a share-from-Chrome that couldn't be
+    // fetched) -- nothing navigates away from the Library in that case, so this is
+    // the only place the user would ever see it.
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(ui.loadError) {
+        val message = ui.loadError ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        viewModel.clearLoadError()
+    }
 
     val openFileLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -89,6 +106,7 @@ fun LibraryScreen(
                 Icon(Icons.Default.ContentPaste, contentDescription = "Paste or type text")
             }
         },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         if (sessions.isEmpty()) {
             Column(
@@ -115,6 +133,7 @@ fun LibraryScreen(
                 items(sessions, key = { it.id }) { session ->
                     LibraryRow(
                         session = session,
+                        settings = settings,
                         onClick = {
                             viewModel.openSession(session)
                             onOpenReader()
@@ -158,7 +177,12 @@ fun LibraryScreen(
 }
 
 @Composable
-private fun LibraryRow(session: ReadingSession, onClick: () -> Unit, onDelete: () -> Unit) {
+private fun LibraryRow(
+    session: ReadingSession,
+    settings: RsvpSettings,
+    onClick: () -> Unit,
+    onDelete: () -> Unit,
+) {
     ElevatedCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
@@ -168,11 +192,29 @@ private fun LibraryRow(session: ReadingSession, onClick: () -> Unit, onDelete: (
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(session.title, style = MaterialTheme.typography.titleMedium)
-                Text("${session.wordCount} words", style = MaterialTheme.typography.bodySmall)
+                Text(progressLabel(session, settings), style = MaterialTheme.typography.bodySmall)
             }
             IconButton(onClick = onDelete) {
                 Icon(Icons.Default.Delete, contentDescription = "Delete")
             }
         }
     }
+}
+
+/**
+ * "h:mm:ss (P%)" -- time left to finish the book at the current WPM, and the
+ * percentage of it still unread. Words already read is approximated as
+ * `lastChunkIndex * chunkSize` (chunks are ~chunkSize words each, bar a
+ * shorter remainder at paragraph ends) rather than re-tokenizing the whole
+ * document just to render a library row.
+ */
+private fun progressLabel(session: ReadingSession, settings: RsvpSettings): String {
+    val wordsRead = (session.lastChunkIndex * settings.chunkSize).coerceIn(0, session.wordCount)
+    val wordsRemaining = session.wordCount - wordsRead
+    val percentLeft = if (session.wordCount > 0) (100 * wordsRemaining / session.wordCount) else 0
+    val totalSeconds = if (settings.wordsPerMinute > 0) (wordsRemaining * 60.0 / settings.wordsPerMinute).roundToInt() else 0
+    val hours = totalSeconds / 3600
+    val minutes = (totalSeconds % 3600) / 60
+    val seconds = totalSeconds % 60
+    return "%d:%02d:%02d (%d%%)".format(hours, minutes, seconds, percentLeft)
 }

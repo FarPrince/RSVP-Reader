@@ -15,8 +15,9 @@ class RsvpSettingsTest {
         assertEquals(AppTheme.SYSTEM, settings.theme)
         assertEquals(0.35, settings.pivotFraction)
         assertEquals(0.0, settings.readerOffsetFraction)
-        assertEquals(0xFFF2A93BL, settings.accentArgb)
+        assertEquals(0L, settings.accentArgb) // 0 = follow Material You / dynamic
         assertEquals("", settings.readerTypeface)
+        assertEquals(false, settings.anchorFirstLetter)
     }
 
     @Test
