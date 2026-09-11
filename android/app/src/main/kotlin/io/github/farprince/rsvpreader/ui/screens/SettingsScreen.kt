@@ -1,15 +1,22 @@
 package io.github.farprince.rsvpreader.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -26,11 +33,24 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import io.github.farprince.rsvpreader.engine.AppTheme
 import io.github.farprince.rsvpreader.engine.ReaderFontFamily
 import io.github.farprince.rsvpreader.ui.MainViewModel
+import io.github.farprince.rsvpreader.ui.theme.BundledReaderFonts
 import kotlin.math.roundToInt
+
+/** Accent swatch presets, as 0xAARRGGBB. The first matches the app's built-in seed color. */
+private val AccentPresets: List<Long> = listOf(
+    0xFFF2A93BL, // amber (default seed)
+    0xFF6750A4L, // purple
+    0xFF386A20L, // green
+    0xFF0061A4L, // blue
+    0xFFB3261EL, // red
+    0xFF006874L, // teal
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -85,12 +105,60 @@ fun SettingsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
                         onClick = { viewModel.updateSettings { it.copy(theme = theme) } },
                         shape = SegmentedButtonDefaults.itemShape(index, AppTheme.entries.size),
                     ) {
-                        Text(theme.name.lowercase().replaceFirstChar(Char::uppercase))
+                        Text(themeLabel(theme))
                     }
                 }
             }
 
-            Text("Font", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp))
+            Text("Accent colour", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FilterChip(
+                    selected = settings.accentArgb == 0L,
+                    onClick = { viewModel.updateSettings { it.copy(accentArgb = 0L) } },
+                    label = { Text("Dynamic") },
+                )
+                AccentPresets.forEach { argb ->
+                    val selected = settings.accentArgb == argb
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(Color(argb))
+                            .border(
+                                width = if (selected) 3.dp else 0.dp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                shape = CircleShape,
+                            )
+                            .clickable { viewModel.updateSettings { it.copy(accentArgb = argb) } },
+                    )
+                }
+            }
+
+            // "Default" falls back to the generic Sans/Serif/Monospace picker below;
+            // any bundled family wins over it (see WordDisplay's precedence).
+            Text("Reader font", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp))
+            val fontOptions = listOf("") + BundledReaderFonts.ALL
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                fontOptions.forEachIndexed { index, key ->
+                    SegmentedButton(
+                        selected = settings.readerTypeface == key,
+                        onClick = { viewModel.updateSettings { it.copy(readerTypeface = key) } },
+                        shape = SegmentedButtonDefaults.itemShape(index, fontOptions.size),
+                    ) {
+                        Text(readerTypefaceLabel(key), maxLines = 1)
+                    }
+                }
+            }
+
+            Text(
+                "Fallback family",
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(top = 12.dp),
+            )
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 ReaderFontFamily.entries.forEachIndexed { index, font ->
                     SegmentedButton(
@@ -172,6 +240,14 @@ fun SettingsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
         }
     }
 }
+
+private fun themeLabel(theme: AppTheme): String = when (theme) {
+    AppTheme.BLACK -> "OLED" // "Black" plus the other 3 names is too wide for a 4-segment row
+    else -> theme.name.lowercase().replaceFirstChar(Char::uppercase)
+}
+
+private fun readerTypefaceLabel(key: String): String =
+    if (key.isEmpty()) "Default" else BundledReaderFonts.displayName(key).substringBefore(' ')
 
 @Composable
 private fun SectionTitle(text: String) {

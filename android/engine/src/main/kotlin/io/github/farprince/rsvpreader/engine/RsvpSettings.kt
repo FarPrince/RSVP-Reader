@@ -17,6 +17,10 @@ data class RsvpSettings(
     val pivotFraction: Double = 0.35,
     /** Vertical shift of the reader band, as a fraction of its height (negative = up). */
     val readerOffsetFraction: Double = 0.0,
+    /** Seed color for the app's Material theme, as 0xAARRGGBB. 0 means "follow Material You / dynamic". */
+    val accentArgb: Long = 0xFFF2A93BL,
+    /** Key of a bundled reader typeface (see `res/font` on the app side), or "" to use [fontFamily] instead. */
+    val readerTypeface: String = "",
 ) {
     init {
         require(wordsPerMinute in 60..1500) { "wordsPerMinute out of range: $wordsPerMinute" }
@@ -30,6 +34,6 @@ data class RsvpSettings(
     val baseDelayMillisPerWord: Double get() = 60_000.0 / wordsPerMinute
 }
 
-enum class AppTheme { LIGHT, DARK, SYSTEM }
+enum class AppTheme { LIGHT, DARK, SYSTEM, BLACK }
 
 enum class ReaderFontFamily { SANS_SERIF, SERIF, MONOSPACE }

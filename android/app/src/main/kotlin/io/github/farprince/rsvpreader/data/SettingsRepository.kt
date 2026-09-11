@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.farprince.rsvpreader.engine.AppTheme
@@ -31,6 +32,8 @@ class SettingsRepository(private val context: Context) {
         val HIGHLIGHT_ORP = booleanPreferencesKey("highlight_orp")
         val PIVOT_FRACTION = doublePreferencesKey("pivot_fraction")
         val READER_OFFSET_FRACTION = doublePreferencesKey("reader_offset_fraction")
+        val ACCENT_ARGB = longPreferencesKey("accent_argb")
+        val READER_TYPEFACE = stringPreferencesKey("reader_typeface")
     }
 
     val settingsFlow: Flow<RsvpSettings> = context.settingsDataStore.data.map { prefs ->
@@ -49,6 +52,8 @@ class SettingsRepository(private val context: Context) {
             highlightOrp = prefs[Keys.HIGHLIGHT_ORP] ?: true,
             pivotFraction = prefs[Keys.PIVOT_FRACTION] ?: 0.35,
             readerOffsetFraction = prefs[Keys.READER_OFFSET_FRACTION] ?: 0.0,
+            accentArgb = prefs[Keys.ACCENT_ARGB] ?: 0xFFF2A93BL,
+            readerTypeface = prefs[Keys.READER_TYPEFACE] ?: "",
         )
     }
 
@@ -67,6 +72,8 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.HIGHLIGHT_ORP] = settings.highlightOrp
             prefs[Keys.PIVOT_FRACTION] = settings.pivotFraction
             prefs[Keys.READER_OFFSET_FRACTION] = settings.readerOffsetFraction
+            prefs[Keys.ACCENT_ARGB] = settings.accentArgb
+            prefs[Keys.READER_TYPEFACE] = settings.readerTypeface
         }
     }
 }

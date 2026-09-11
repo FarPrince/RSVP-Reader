@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.farprince.rsvpreader.engine.ReaderFontFamily
+import io.github.farprince.rsvpreader.ui.theme.BundledReaderFonts
 import kotlin.math.roundToInt
 
 /**
@@ -41,8 +42,10 @@ fun WordDisplay(
     pivotColumnX: Float,
     trailingText: String,
     modifier: Modifier = Modifier,
+    readerTypeface: String = "",
 ) {
-    val family = when (fontFamily) {
+    // A specific bundled family (readerTypeface) wins over the generic fallback.
+    val family = BundledReaderFonts.fontFamilyFor(readerTypeface) ?: when (fontFamily) {
         ReaderFontFamily.SANS_SERIF -> FontFamily.SansSerif
         ReaderFontFamily.SERIF -> FontFamily.Serif
         ReaderFontFamily.MONOSPACE -> FontFamily.Monospace

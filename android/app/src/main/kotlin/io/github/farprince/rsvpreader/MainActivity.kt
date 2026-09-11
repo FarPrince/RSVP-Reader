@@ -59,7 +59,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            RsvpReaderTheme(appTheme = settings.theme) {
+            RsvpReaderTheme(appTheme = settings.theme, accentArgb = settings.accentArgb) {
                 NavHost(navController = navController, startDestination = ROUTE_LIBRARY) {
                     composable(ROUTE_LIBRARY) {
                         LibraryScreen(
@@ -120,7 +120,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private tailrec fun Context.findActivity(): Activity? = when (this) {
+internal tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null

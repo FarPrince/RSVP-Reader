@@ -8,8 +8,11 @@ An RSVP (speed-reading) app in Kotlin + Jetpack Compose, styled with
 - Adjustable words-per-minute, words-per-flash (chunk size), and pause
   behavior (sentence-end, comma, paragraph, long-word).
 - ORP (Optimal Recognition Point) pivot-letter highlighting.
-- Font family/size and light/dark/system theme, with Material You dynamic
-  color on Android 12+.
+- Font family/size and Light/Dark/System/**OLED (Black)** theme, with
+  Material You dynamic color on Android 12+ or a chosen accent swatch.
+- A small curated set of bundled reading typefaces (Atkinson Hyperlegible,
+  Literata, Lexend — see **Bundled fonts** below) alongside the generic
+  sans/serif/monospace picker, and a fullscreen single-column Focus mode.
 - A reading library/history (Room), with resume-from-where-you-left-off.
 - Article extraction when the shared content is a URL, via
   [Readability4J](https://github.com/dankito/Readability4J) — a faithful
@@ -63,6 +66,22 @@ for the library in question. In particular, `androidx.compose.material3`
 is pinned above the Compose BOM specifically to get **Material 3
 Expressive** (`MaterialExpressiveTheme`); check for a newer `material3`
 release before shipping.
+
+## Bundled fonts
+
+`app/src/main/res/font/` bundles static Regular/Bold instances of three
+open-source reading typefaces, selectable in Settings → Reader font:
+
+- **Atkinson Hyperlegible Next** — Braille Institute of America.
+- **Literata** — Google Fonts reading serif (a static 18pt/Regular+Bold
+  instance cut from the variable font with `fonttools varLib.instancer`,
+  since Google Fonts ships it only as a variable `[opsz,wght]` font).
+- **Lexend** — Bonnie Shaver-Troup / Thomas Jockin (reading-fatigue-oriented
+  sans), similarly instanced from its variable `[wght]` font at 400/700.
+
+All three are licensed under the SIL Open Font License 1.1; the license
+texts are bundled as-is at `app/src/main/assets/licenses/`. Total footprint
+is roughly 830 KB across the six files.
 
 ## Verification status
 

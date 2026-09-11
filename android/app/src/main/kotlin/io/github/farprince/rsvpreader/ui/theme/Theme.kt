@@ -2,6 +2,7 @@ package io.github.farprince.rsvpreader.ui.theme
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -14,12 +15,15 @@ import io.github.farprince.rsvpreader.engine.AppTheme
 
 private val SeedPrimary = Color(0xFFF2A93B)
 
-private val LightColors = lightColorScheme(primary = SeedPrimary)
-private val DarkColors = darkColorScheme(primary = SeedPrimary)
+// A near-black surface, not pure white text: reduces halation on an OLED panel
+// while staying legible. Mirrors kde/qml/ThemePalette.qml's "black" palette.
+private val BlackSurface = Color(0xFF000000)
+private val BlackOnBackground = Color(0xFFE0E0E0)
 
 /**
- * App-wide Material 3 theme. Falls back to a static seeded palette pre-Android
- * 12 (no dynamic/Material You color), and otherwise follows the device
+ * App-wide Material 3 theme. Falls back to a seeded palette pre-Android 12 (no
+ * dynamic/Material You color) or when [accentArgb] is non-zero (an explicit
+ * accent always wins over dynamic color); otherwise follows the device
  * wallpaper-derived dynamic color scheme.
  *
  * Uses the stable [MaterialTheme]. Material 3 Expressive
@@ -29,22 +33,30 @@ private val DarkColors = darkColorScheme(primary = SeedPrimary)
 @Composable
 fun RsvpReaderTheme(
     appTheme: AppTheme = AppTheme.SYSTEM,
+    accentArgb: Long = 0xFFF2A93BL,
     dynamicColor: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val systemDark = isSystemInDarkTheme()
     val useDarkTheme = when (appTheme) {
         AppTheme.LIGHT -> false
-        AppTheme.DARK -> true
+        AppTheme.DARK, AppTheme.BLACK -> true
         AppTheme.SYSTEM -> systemDark
     }
+    // accentArgb == 0 means "follow Material You / dynamic"; any other value is
+    // an explicit seed color that overrides dynamic color even where available.
+    val seed = if (accentArgb == 0L) SeedPrimary else Color(accentArgb)
 
     val context = LocalContext.current
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+    var colorScheme = when {
+        accentArgb == 0L && dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
             if (useDarkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        useDarkTheme -> DarkColors
-        else -> LightColors
+        useDarkTheme -> darkColorScheme(primary = seed)
+        else -> lightColorScheme(primary = seed)
+    }
+
+    if (appTheme == AppTheme.BLACK) {
+        colorScheme = colorScheme.toBlack()
     }
 
     MaterialTheme(
@@ -52,3 +64,15 @@ fun RsvpReaderTheme(
         content = content,
     )
 }
+
+private fun ColorScheme.toBlack(): ColorScheme = copy(
+    background = BlackSurface,
+    surface = BlackSurface,
+    surfaceContainer = BlackSurface,
+    surfaceContainerLow = BlackSurface,
+    surfaceContainerLowest = BlackSurface,
+    surfaceContainerHigh = Color(0xFF0A0A0A),
+    surfaceContainerHighest = Color(0xFF0A0A0A),
+    onBackground = BlackOnBackground,
+    onSurface = BlackOnBackground,
+)
