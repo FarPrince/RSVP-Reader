@@ -15,17 +15,24 @@ custom theme code to keep in sync with Plasma.
 - Dimmed **trailing-context** preview of the next few words up to the end of
   the sentence, plus a "N words left" readout beside the time estimate.
 - On-screen controls for the pivot column position and the word band's
-  vertical offset.
+  vertical offset, plus a "Hold in place" choice between the ORP pivot
+  letter and always the first letter.
+- Arrow-button navigation skips by **sentence** (tap) or **paragraph**
+  (hold) instead of a single chunk — much faster to skim with.
 - **Focus mode** — a distraction-free fullscreen single-column view
   (toggle from the reader; exits back to the previous window state).
 - Theme options — **System / Light / Dark / Black (OLED)** applied to the
   reading surfaces — plus an independent accent colour, on top of the
   Breeze/Plasma chrome you get for free from Kirigami.
 - Reader font picker over every installed family (`Qt.fontFamilies()`),
-  with size.
+  with size — Settings shows a **live preview** of the flashed word as
+  these and the pivot/vertical controls change, and a **"Reset to
+  defaults"** button.
 - A reading library/history backed by SQLite, with
   resume-from-where-you-left-off (position saved on pause/finish/close),
-  and a keep-screen-awake inhibitor while reading.
+  a keep-screen-awake inhibitor while reading, and each row showing time
+  left to finish at the current WPM (e.g. "12:30 (40%)") rather than a
+  raw word count.
 - **EPUB chapter navigation** — the table of contents (EPUB 3 `nav`, else
   EPUB 2 NCX) is parsed into a collapsible two-level chapter drawer;
   reading starts at the first real chapter, skipping front matter.
@@ -112,9 +119,9 @@ ctest --test-dir build --output-on-failure
 ```
 
 **This is exactly how this project's own core logic was verified** — the
-`RsvpTokenizer`/`RsvpEngine`/`RsvpMetrics`/`RsvpSeek`/`ArticleExtractor`/
+`RsvpTokenizer`/`RsvpEngine`/`RsvpMetrics`/`RsvpSeek`/`RsvpSkip`/`ArticleExtractor`/
 `DocumentExtractor`/`ChapterModel`/`LibraryModel`/`SettingsStore`/
-`ScreenInhibitor` test suite (10 QtTest executables) passes with
+`ScreenInhibitor` test suite (11 QtTest executables) passes with
 `-Wall -Wextra` and no warnings. `DocumentExtractorTest` builds EPUB/DOCX fixtures in memory with
 miniz's ZIP writer and asserts title, spine order, tab/`<br>` handling, and
 clean failure on non-zip / missing-part input. The Kirigami/QML desktop

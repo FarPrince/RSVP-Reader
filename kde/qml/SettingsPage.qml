@@ -23,11 +23,41 @@ Kirigami.OverlaySheet {
     ]
 
     footer: RowLayout {
+        Controls.Button {
+            text: "Reset to defaults"
+            icon.name: "edit-undo"
+            onClicked: resetDialog.open()
+        }
         Item { Layout.fillWidth: true }
         Controls.Button {
             text: "Done"
             icon.name: "dialog-ok"
             onClicked: sheet.close()
+        }
+    }
+
+    Kirigami.PromptDialog {
+        id: resetDialog
+        title: "Reset to defaults?"
+        subtitle: "This resets speed, appearance, and pausing back to their default values."
+        standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
+        onAccepted: {
+            rsvpEngine.wordsPerMinute = 300;
+            rsvpEngine.chunkSize = 1;
+            rsvpEngine.sentenceEndPauseMultiplier = 2.5;
+            rsvpEngine.commaPauseMultiplier = 1.5;
+            rsvpEngine.paragraphPauseMultiplier = 3.0;
+            rsvpEngine.longWordThreshold = 7;
+            settingsStore.themeName = "system";
+            settingsStore.accentColor = "";
+            settingsStore.fontFamily = "sans";
+            settingsStore.readerFontFamily = "";
+            settingsStore.fontSizeSp = 42;
+            settingsStore.highlightOrp = true;
+            settingsStore.anchorFirstLetter = false;
+            settingsStore.pivotFraction = 0.35;
+            settingsStore.readerVerticalFraction = 0.5;
+            settingsStore.useExternalReadability = true;
         }
     }
 
@@ -86,10 +116,25 @@ Kirigami.OverlaySheet {
         }
 
         Controls.ComboBox {
+            id: fallbackFontCombo
             Kirigami.FormData.label: "Fallback font:"
             model: ["sans", "serif", "monospace"]
             currentIndex: model.indexOf(settingsStore.fontFamily)
             onActivated: settingsStore.fontFamily = model[currentIndex]
+
+            // Preview each option in the family it names, in the popup list only --
+            // the KDE desktop widget style's native ComboBox doesn't support a custom
+            // contentItem (it expects one with an editable-field interface like
+            // positionToRectangle; a plain Label there breaks the popup entirely and
+            // silently prevents the whole Settings sheet from opening), so only the
+            // dropdown delegate is customized, matching the reader-font picker below.
+            delegate: Controls.ItemDelegate {
+                required property string modelData
+                width: ListView.view ? ListView.view.width : implicitWidth
+                text: modelData
+                font.family: modelData === "sans" ? "sans-serif" : modelData
+                highlighted: modelData === settingsStore.fontFamily
+            }
         }
 
         Controls.Button {
@@ -121,8 +166,66 @@ Kirigami.OverlaySheet {
             onActivated: settingsStore.anchorFirstLetter = (currentIndex === 1)
         }
 
+        // Live preview of the flashed word, right above the two controls it most
+        // directly demonstrates -- horizontal and vertical position -- so dragging
+        // either shows the effect immediately, OneUI-brightness-slider style.
+        Item {
+            id: preview
+            Kirigami.FormData.label: "Preview:"
+            Layout.fillWidth: true
+            implicitHeight: Kirigami.Units.gridUnit * 7
+            clip: true
+
+            readonly property real pivotX: width * settingsStore.pivotFraction
+            // Same margin constant ReaderPage.qml's band uses for wordCenterY, so a
+            // given vertical fraction reads the same way here as it will for real.
+            readonly property real wordCenterY: {
+                const f = Math.max(0, Math.min(1, settingsStore.readerVerticalFraction));
+                const lo = previewWord.wordHeight / 2 + Kirigami.Units.gridUnit;
+                const hi = height - previewWord.wordHeight / 2 - Kirigami.Units.gridUnit;
+                return hi > lo ? lo + (hi - lo) * f : height / 2;
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                radius: Kirigami.Units.smallSpacing
+                color: Kirigami.Theme.alternateBackgroundColor
+                border.width: 1
+                border.color: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g,
+                                      Kirigami.Theme.textColor.b, 0.15)
+            }
+
+            FocusFrame {
+                anchors.fill: parent
+                pivotX: preview.pivotX
+                wordCenterY: preview.wordCenterY
+                wordHeight: previewWord.wordHeight
+                progress: 0.4
+                lineColor: Kirigami.Theme.textColor
+                accentColor: settingsStore.accentColor.length > 0
+                    ? settingsStore.accentColor : Kirigami.Theme.highlightColor
+            }
+
+            WordDisplay {
+                id: previewWord
+                anchors.fill: parent
+                text: "Reading"
+                orpIndex: 2 // matches RsvpTokenizer::computeOrpIndex("Reading") -- static, no engine needed
+                highlightOrp: settingsStore.highlightOrp
+                anchorFirstLetter: settingsStore.anchorFirstLetter
+                fontFamily: settingsStore.fontFamily
+                readerFontFamily: settingsStore.readerFontFamily
+                fontSizePx: settingsStore.fontSizeSp
+                pivotColumnX: preview.pivotX
+                wordCenterY: preview.wordCenterY
+                textColor: Kirigami.Theme.textColor
+                highlightColor: settingsStore.accentColor.length > 0
+                    ? settingsStore.accentColor : Kirigami.Theme.highlightColor
+            }
+        }
+
         RowLayout {
-            Kirigami.FormData.label: "Pivot column (%):"
+            Kirigami.FormData.label: "Horizontal position (%):"
             spacing: Kirigami.Units.largeSpacing
 
             Controls.Slider {
@@ -293,6 +396,98 @@ Kirigami.OverlaySheet {
                 width: parent.width - Kirigami.Units.gridUnit * 2
                 visible: fontList.count === 0
                 text: "No matching fonts"
+            }
+        }
+    }
+
+    // OneUI brightness-slider-style live preview: while either position slider is
+    // actually being dragged, dim the whole window behind a large version of the
+    // same preview so the effect is unmistakable -- parented to the window's own
+    // overlay layer (like fontSheet above) so it sits above everything, not just
+    // this sheet.
+    //
+    // The preview item is only *created* (and so only ever parented into
+    // applicationWindow().overlay) while a slider is actually pressed, via this
+    // Loader -- parenting a permanent, always-present Item into the window's
+    // QQuickOverlay (even one that stays visible:false at rest) makes
+    // QQuickOverlay start intercepting every pointer event for the entire
+    // window, for the app's whole lifetime, since Overlay only expects to host
+    // transient popups, not a static child. That silently broke every click
+    // everywhere -- header actions, library rows, delete buttons -- with no
+    // visible symptom, since the intercepting item itself never rendered
+    // anything. Do not reintroduce a statically-parented always-there child of
+    // applicationWindow().overlay.
+    Loader {
+        active: pivotSlider.pressed || verticalSlider.pressed
+        sourceComponent: Item {
+            id: positionPreviewOverlay
+            parent: applicationWindow().overlay
+            anchors.fill: parent
+            z: 1000
+
+            Rectangle {
+                anchors.fill: parent
+                color: Kirigami.Theme.backgroundColor
+                opacity: 0.96
+            }
+
+            // Spans (almost) the whole window, not a small capped box -- the point of
+            // this overlay is to show exactly where the word will land in the real
+            // reading pane, which itself uses the full window width/height minus the
+            // toolbar and footer. A narrower preview made the same percentage look
+            // like it landed somewhere different once you actually opened the reader.
+            Item {
+                id: bigPreview
+                anchors.fill: parent
+                // The real reading band (ReaderPage.qml) has *zero* horizontal margin --
+                // Layout.fillWidth with nothing eating into the sides -- so a pivot
+                // fraction has to map to the exact same width here or "35% across" ends
+                // up looking like a different spot once you actually open the reader.
+                // Vertically there's no way to be pixel-exact without duplicating the
+                // reader's whole footer (chapter/time labels + playback buttons, whose
+                // combined height isn't a fixed constant), so topMargin uses the real,
+                // live global-toolbar height and bottomMargin is a reasoned estimate of
+                // that footer -- closer than a blind guess, not a guarantee.
+                anchors.leftMargin: 0
+                anchors.rightMargin: 0
+                anchors.topMargin: applicationWindow().pageStack.globalToolBar.height
+                anchors.bottomMargin: Kirigami.Units.gridUnit * 5
+
+                readonly property real pivotX: width * settingsStore.pivotFraction
+                readonly property real wordCenterY: {
+                    const f = Math.max(0, Math.min(1, settingsStore.readerVerticalFraction));
+                    const lo = bigPreviewWord.wordHeight / 2 + Kirigami.Units.gridUnit;
+                    const hi = height - bigPreviewWord.wordHeight / 2 - Kirigami.Units.gridUnit;
+                    return hi > lo ? lo + (hi - lo) * f : height / 2;
+                }
+
+                FocusFrame {
+                    anchors.fill: parent
+                    pivotX: bigPreview.pivotX
+                    wordCenterY: bigPreview.wordCenterY
+                    wordHeight: bigPreviewWord.wordHeight
+                    progress: 0.4
+                    lineColor: Kirigami.Theme.textColor
+                    accentColor: settingsStore.accentColor.length > 0
+                        ? settingsStore.accentColor : Kirigami.Theme.highlightColor
+                }
+
+                WordDisplay {
+                    id: bigPreviewWord
+                    anchors.fill: parent
+                    text: "Reading"
+                    orpIndex: 2 // matches RsvpTokenizer::computeOrpIndex("Reading")
+                    highlightOrp: settingsStore.highlightOrp
+                    anchorFirstLetter: settingsStore.anchorFirstLetter
+                    fontFamily: settingsStore.fontFamily
+                    readerFontFamily: settingsStore.readerFontFamily
+                    fontSizePx: settingsStore.fontSizeSp * 2
+                    pivotColumnX: bigPreview.pivotX
+                    wordCenterY: bigPreview.wordCenterY
+                    textColor: Kirigami.Theme.textColor
+                    highlightColor: settingsStore.accentColor.length > 0
+                        ? settingsStore.accentColor : Kirigami.Theme.highlightColor
+                }
             }
         }
     }

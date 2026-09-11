@@ -75,11 +75,23 @@ Kirigami.Page {
         }
     ]
 
+    // h:mm:ss (no leading zero on hours) -- shared with LibraryPage.qml's row labels.
+    function _formatDuration(totalSeconds) {
+        const s = Math.max(0, Math.floor(totalSeconds));
+        const hours = Math.floor(s / 3600);
+        const minutes = Math.floor((s % 3600) / 60);
+        const seconds = s % 60;
+        return hours + ":" + String(minutes).padStart(2, "0") + ":" + String(seconds).padStart(2, "0");
+    }
+
+    // Thousands-grouped integer (locale-independent -- always a comma, matching
+    // the rest of the app's untranslated English UI).
+    function _formatCount(n) {
+        return Math.floor(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    }
+
     function _remainingLabel() {
-        const totalSeconds = Math.floor(rsvpEngine.remainingMillis / 1000);
-        const minutes = Math.floor(totalSeconds / 60);
-        const seconds = totalSeconds % 60;
-        return minutes + ":" + String(seconds).padStart(2, "0") + " remaining";
+        return page._formatDuration(rsvpEngine.remainingMillis / 1000) + " remaining";
     }
 
     // Guarantee a solid fill behind the word band -- important for the OLED
@@ -159,20 +171,56 @@ Kirigami.Page {
             }
         }
 
-        Controls.Label {
+        // Chapter title (elided, left) + a tight "•" + time/words remaining stacked
+        // in two lines (right) -- keeps both numbers readable without truncating a
+        // long chapter title on a single crowded line.
+        RowLayout {
+            id: footerRow
+            // Deliberately *not* Layout.fillWidth -- that stretches the row to the
+            // full column width, which then defeats AlignHCenter below (there'd be
+            // no leftover space left to center within). Sized to its own content
+            // and centered as a block instead; the title gets an explicit max width
+            // of its own so it can still elide rather than pushing the row wider
+            // than the page.
             Layout.alignment: Qt.AlignHCenter
-            Layout.maximumWidth: parent.width - Kirigami.Units.largeSpacing * 2
-            elide: Text.ElideRight
-            horizontalAlignment: Text.AlignHCenter
-            opacity: 0.7
-            color: page._fgColor
-            text: {
-                const base = page._remainingLabel() + "   •   " + rsvpEngine.wordsRemaining + " words left";
+            spacing: Kirigami.Units.smallSpacing
+
+            readonly property string chapterTitle: {
                 const ch = rsvpEngine.chapters;
                 const ci = rsvpEngine.currentChapter;
-                if (ci >= 0 && ci < ch.length && ch[ci].title.length > 0)
-                    return ch[ci].title + "   •   " + base;
-                return base;
+                return (ci >= 0 && ci < ch.length) ? ch[ci].title : "";
+            }
+
+            Controls.Label {
+                Layout.maximumWidth: Kirigami.Units.gridUnit * 14
+                visible: footerRow.chapterTitle.length > 0
+                text: footerRow.chapterTitle
+                elide: Text.ElideRight
+                opacity: 0.7
+                color: page._fgColor
+            }
+            Controls.Label {
+                visible: footerRow.chapterTitle.length > 0
+                text: "•"
+                opacity: 0.7
+                color: page._fgColor
+            }
+
+            ColumnLayout {
+                spacing: 0
+
+                Controls.Label {
+                    Layout.alignment: Qt.AlignRight
+                    text: page._remainingLabel()
+                    opacity: 0.7
+                    color: page._fgColor
+                }
+                Controls.Label {
+                    Layout.alignment: Qt.AlignRight
+                    text: page._formatCount(rsvpEngine.wordsRemaining) + " words left"
+                    opacity: 0.7
+                    color: page._fgColor
+                }
             }
         }
 
@@ -190,9 +238,12 @@ Kirigami.Page {
             Controls.ToolButton {
                 icon.name: "media-skip-backward"
                 icon.color: page._fgColor
-                Controls.ToolTip.text: "Previous chunk"
+                Controls.ToolTip.text: "Previous sentence (hold: previous paragraph)"
                 Controls.ToolTip.visible: hovered
-                onClicked: rsvpEngine.stepBackward()
+                TapHandler {
+                    onTapped: rsvpEngine.skipToPreviousSentence()
+                    onLongPressed: rsvpEngine.skipToPreviousParagraph()
+                }
             }
             Controls.Button {
                 icon.name: rsvpEngine.isPlaying ? "media-playback-pause" : "media-playback-start"
@@ -203,9 +254,12 @@ Kirigami.Page {
             Controls.ToolButton {
                 icon.name: "media-skip-forward"
                 icon.color: page._fgColor
-                Controls.ToolTip.text: "Next chunk"
+                Controls.ToolTip.text: "Next sentence (hold: next paragraph)"
                 Controls.ToolTip.visible: hovered
-                onClicked: rsvpEngine.stepForward()
+                TapHandler {
+                    onTapped: rsvpEngine.skipToNextSentence()
+                    onLongPressed: rsvpEngine.skipToNextParagraph()
+                }
             }
         }
     }

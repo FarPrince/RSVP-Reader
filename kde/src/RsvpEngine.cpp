@@ -124,6 +124,63 @@ void RsvpEngine::stepBackward()
     emit chunkChanged();
 }
 
+int RsvpEngine::indexOfUnitStart(int index, bool (*isUnitEnd)(const RsvpChunk &)) const
+{
+    int i = index;
+    while (i > 0 && !isUnitEnd(m_chunks[i - 1])) {
+        --i;
+    }
+    return i;
+}
+
+void RsvpEngine::skipToNextUnit(bool (*isUnitEnd)(const RsvpChunk &))
+{
+    pause();
+    if (m_chunks.isEmpty()) {
+        return;
+    }
+    int i = m_currentIndex;
+    while (i < m_chunks.size() - 1 && !isUnitEnd(m_chunks[i])) {
+        ++i;
+    }
+    if (i < m_chunks.size() - 1) {
+        ++i;
+    }
+    m_currentIndex = i;
+    emit chunkChanged();
+}
+
+void RsvpEngine::skipToPreviousUnit(bool (*isUnitEnd)(const RsvpChunk &))
+{
+    pause();
+    if (m_chunks.isEmpty()) {
+        return;
+    }
+    const int start = indexOfUnitStart(m_currentIndex, isUnitEnd);
+    m_currentIndex = (start == m_currentIndex && start > 0) ? indexOfUnitStart(start - 1, isUnitEnd) : start;
+    emit chunkChanged();
+}
+
+void RsvpEngine::skipToNextSentence()
+{
+    skipToNextUnit([](const RsvpChunk &c) { return c.isSentenceEnd; });
+}
+
+void RsvpEngine::skipToPreviousSentence()
+{
+    skipToPreviousUnit([](const RsvpChunk &c) { return c.isSentenceEnd; });
+}
+
+void RsvpEngine::skipToNextParagraph()
+{
+    skipToNextUnit([](const RsvpChunk &c) { return c.isParagraphEnd; });
+}
+
+void RsvpEngine::skipToPreviousParagraph()
+{
+    skipToPreviousUnit([](const RsvpChunk &c) { return c.isParagraphEnd; });
+}
+
 void RsvpEngine::seekTo(int index)
 {
     pause();

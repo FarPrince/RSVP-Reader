@@ -11,7 +11,7 @@ Kirigami.ApplicationWindow {
     minimumWidth: Kirigami.Units.gridUnit * 20
     minimumHeight: Kirigami.Units.gridUnit * 18
 
-    pageStack.initialPage: libraryPageComponent
+    pageStack.initialPage: libraryPage
 
     // --- Window geometry: remember size/position, else open maximized ---------
     property bool _restoringGeometry: true
@@ -34,6 +34,12 @@ Kirigami.ApplicationWindow {
             root.visibility = Window.Maximized
         }
         _restoringGeometry = false
+        // Without this, KWin's focus-stealing prevention can leave a freshly
+        // launched window visible but unfocused -- it *looks* open and ready,
+        // but pointer/keyboard input doesn't reach it (the header actions,
+        // reader controls, everything) until something else (alt-tab, a
+        // taskbar click) explicitly activates it.
+        root.requestActivate()
 
         if (startupResumeId > 0) {
             const s = libraryModel.sessionById(startupResumeId)
@@ -203,9 +209,8 @@ Kirigami.ApplicationWindow {
         root.showPassiveNotification(message)
     }
 
-    Component {
-        id: libraryPageComponent
-        LibraryPage {}
+    LibraryPage {
+        id: libraryPage
     }
 
     Component {

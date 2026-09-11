@@ -46,6 +46,26 @@ Kirigami.ScrollablePage {
         explanation: "Drop a link or some text onto this window, use “Open With” from your file manager, or paste text below to start reading."
     }
 
+    /**
+     * "MM:SS (P%)" -- time left to finish the book at the current WPM, and the
+     * percentage still unread. Words already read is approximated as
+     * `lastChunkIndex * chunkSize` rather than re-tokenizing the whole
+     * document just to render a library row.
+     */
+    function _progressLabel(m) {
+        const wpm = Math.max(1, rsvpEngine.wordsPerMinute);
+        const chunkSize = Math.max(1, rsvpEngine.chunkSize);
+        const wordsRead = Math.min(m.wordCount, m.lastChunkIndex * chunkSize);
+        const wordsRemaining = Math.max(0, m.wordCount - wordsRead);
+        const percentLeft = m.wordCount > 0 ? Math.round(100 * wordsRemaining / m.wordCount) : 0;
+        const totalSeconds = Math.max(0, Math.round(wordsRemaining * 60 / wpm));
+        const hours = Math.floor(totalSeconds / 3600);
+        const minutes = Math.floor((totalSeconds % 3600) / 60);
+        const seconds = totalSeconds % 60;
+        const duration = hours + ":" + String(minutes).padStart(2, "0") + ":" + String(seconds).padStart(2, "0");
+        return duration + " (" + percentLeft + "%)";
+    }
+
     ListView {
         id: listView
         model: libraryModel
@@ -88,7 +108,7 @@ Kirigami.ScrollablePage {
                     elide: Text.ElideRight
                 }
                 Controls.Label {
-                    text: libraryRow.model.wordCount + " words"
+                    text: page._progressLabel(libraryRow.model)
                     opacity: 0.6
                 }
                 // Its own fixed-size column, so it never overlaps the word

@@ -72,6 +72,14 @@ public:
     Q_INVOKABLE void restart();
     Q_INVOKABLE void stepForward();
     Q_INVOKABLE void stepBackward();
+    /** Jump to the first chunk of the next/previous sentence (the fixed-column
+     *  "arrow buttons"' short-tap action; a single stepForward/stepBackward
+     *  only moves by one chunk, too fine-grained to skim with). */
+    Q_INVOKABLE void skipToNextSentence();
+    Q_INVOKABLE void skipToPreviousSentence();
+    /** Same, but by paragraph -- the arrow buttons' long-press action. */
+    Q_INVOKABLE void skipToNextParagraph();
+    Q_INVOKABLE void skipToPreviousParagraph();
     Q_INVOKABLE void seekTo(int index);
 
     /** Advances one chunk if currently playing. Public so tests can drive playback
@@ -138,6 +146,10 @@ private:
     void retokenize(bool preservePosition);
     /** Index of the chunk containing global word `wordIndex` (clamped). */
     int chunkIndexForWord(int wordIndex) const;
+    /** Index of the first chunk of the unit (sentence/paragraph) containing `index`. */
+    int indexOfUnitStart(int index, bool (*isUnitEnd)(const RsvpChunk &)) const;
+    void skipToNextUnit(bool (*isUnitEnd)(const RsvpChunk &));
+    void skipToPreviousUnit(bool (*isUnitEnd)(const RsvpChunk &));
 
     QString m_sourceText;
     QVector<Chapter> m_chapters;

@@ -57,7 +57,14 @@ int main(int argc, char *argv[])
 
     // A second launch (e.g. "Open With" from Dolphin, or a plain CLI invocation)
     // forwards its argument to this instance instead of opening a second window.
-    SingleInstanceGuard guard(QStringLiteral("io.github.farprince.rsvpreader"));
+    // The key isn't scoped to a display, so a debug instance on a separate
+    // (e.g. virtual) compositor would otherwise forward into a real running
+    // one -- RSVP_TEST_INSTANCE_KEY_SUFFIX lets a debug launch opt into its own
+    // instance namespace instead.
+    QString instanceKey = QStringLiteral("io.github.farprince.rsvpreader");
+    if (const QString suffix = qEnvironmentVariable("RSVP_TEST_INSTANCE_KEY_SUFFIX"); !suffix.isEmpty())
+        instanceKey += suffix;
+    SingleInstanceGuard guard(instanceKey);
     if (!guard.tryBecomePrimary(initialArg)) {
         return 0;
     }
