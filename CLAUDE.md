@@ -14,10 +14,11 @@ those first.
 ## Current status
 
 Both halves now compile for real. The KDE app was built, run, and packaged
-on a Fedora KDE machine (Qt 6.11, KF6 Kirigami 6.29). The Android app now
-builds a debug APK (AGP 8.11.2, Kotlin 2.2.21, JDK 21) and both apps carry
-the same `v0.1.4` reader-UX feature set, but the Android app has not been
-installed or run on a device/emulator (no hardware available here).
+on a Fedora KDE machine (Qt 6.11, KF6 Kirigami 6.29); the user has run it
+under a real Plasma session and confirmed it working. The Android app
+builds a debug APK (AGP 8.11.2, Kotlin 2.2.21, JDK 21); the user has now
+installed and run it on real hardware (see "KDE dead-input bug +
+slider/preview follow-ups" below). Both apps are at `v0.1.5`.
 
 **KDE reader-UX overhaul → shipped in `v0.1.4` (Sep 2026), KDE only,
 Android unchanged.** A four-batch overhaul bringing the KDE reader to
@@ -150,6 +151,134 @@ suites (added `RsvpMetricsTest`, `RsvpSeekTest`, `ChapterModelTest`,
 device or emulator — every Compose visual, Room migration-at-runtime,
 keep-screen-on, immersive Focus mode, Material You/accent rendering, and
 bundled-font rendering is unverified beyond compiling and a code review.
+
+**Post-testing feedback fixes (Sep 2026, both apps, local/unpushed)** — the
+user installed the `v0.1.4` debug APK on real hardware and spot-checked the
+KDE app under Plasma; this round fixes what that surfaced, applied to both
+apps unless noted:
+
+- **Sharing an article from Chrome silently did nothing (Android bug).**
+  `MainViewModel.loadFromUrl()` called the blocking OkHttp fetch directly
+  inside `viewModelScope.launch` (which defaults to `Dispatchers.Main`), so
+  every shared URL threw `NetworkOnMainThreadException` — caught by
+  `runCatching`, so no crash, just a `loadError` that nothing on screen ever
+  displayed (`LibraryScreen` didn't even collect `uiState`). Fixed: wrapped
+  the fetch in `withContext(Dispatchers.IO)`, and `LibraryScreen` now shows
+  `loadError` in a `Snackbar` (`MainViewModel.clearLoadError()` dismisses
+  it) so a future failure is at least visible.
+- **Arrow buttons only stepped one chunk** (not useful for skimming at
+  `chunkSize` 1). `RsvpEngine` gained `skipToNextSentence`/
+  `skipToPreviousSentence`/`skipToNextParagraph`/`skipToPreviousParagraph`
+  (walking `isSentenceEnd`/`isParagraphEnd`, "previous" jumps to the current
+  unit's start or the prior unit's if already there — standard media-player
+  back-button behaviour). Wired as short-tap = sentence, long-press =
+  paragraph: Android's `PlaybackControls` via `combinedClickable`, KDE's
+  `ReaderPage.qml` via a `TapHandler` per button (replacing the plain
+  `onClicked`). New engine tests: `RsvpSkipTest.kt` (Android, hand-built
+  chunks) and `tests/RsvpSkipTest.cpp` (KDE, a real `loadText()` document —
+  note the two fixtures aren't identical: a paragraph's *last* word is
+  always `isParagraphEnd`, so the KDE text needed its blank line placed one
+  sentence later than the Android test's hand-picked flags to land on the
+  same chunk indices).
+- **No pivot-letter vs first-letter option (Android only — KDE already had
+  `settingsStore.anchorFirstLetter` / `WordDisplay.qml`'s `anchorFirstLetter`,
+  unused by Android's port).** Added `RsvpSettings.anchorFirstLetter`,
+  wired through `SettingsRepository`, a "Hold in place" segmented control,
+  and `WordDisplay.kt` (the anchored index — pivot or always 0 — now drives
+  both the highlight and the fixed-column layout math, mirroring the KDE
+  QML's `_anchorIndex`).
+- **Accent colours didn't match between apps.** Android's presets were an
+  unrelated Material-seed palette; replaced with KDE's exact list (Sky
+  blue/Cyan/Green/Amber/Orange/Red/Pink/Violet/White as ARGB longs), in a
+  horizontally-scrolling row (9 swatches + "Dynamic" no longer fit
+  unscrolled), each swatch now always outlined (not just when selected —
+  White was invisible otherwise on a light surface).
+- **Reader/fallback font pickers didn't preview in their own typeface**
+  (KDE's searchable reader-font list already did; its "Fallback font"
+  combo and Android's whole font UI didn't). Android's "Reader font" and
+  "Fallback family" segmented buttons now pass `fontFamily` on each
+  `Text`; KDE's "Fallback font" `ComboBox` gained a custom `delegate` +
+  `contentItem` styled per-family.
+- **No "Reset to defaults."** Android: a confirm-dialog-gated button calling
+  `updateSettings { RsvpSettings() }` — which is also why `accentArgb`'s
+  *default* changed from a hardcoded amber to `0L` (follow Material You),
+  matching KDE's own default (`accentColor == ""`) instead of contradicting
+  it. KDE: a footer button opening a `Kirigami.PromptDialog` that resets
+  every `rsvpEngine`/`settingsStore` property to its documented default.
+- **Live settings preview.** Both apps' Settings screens now render an
+  actual `WordDisplay`/`FocusFrame` pair (sample word "Reading", a static
+  `orpIndex` matching `computeOrpIndex("Reading")` since there's no engine
+  document loaded here) right above the font-size/pivot-column/vertical-
+  position controls, so dragging them shows the effect immediately instead
+  of requiring a trip to the reader. (Note for future edits: KDE's existing
+  slider is labelled "Pivot column (%)", not "horizontal position" — kept
+  consistent between apps and with the preview's own wording.)
+- **Library rows showed a raw word count.** Both apps now show
+  `"MM:SS (P%)"` — remaining reading time at the current WPM and percent
+  left — approximating words-read as `lastChunkIndex * chunkSize` rather
+  than re-tokenizing the whole document per row.
+- **Launcher icon ignored Material You theming.** Added
+  `res/drawable/ic_launcher_monochrome.xml` (the same glyph, single-color
+  for the system to tint) and referenced it from both adaptive-icon XMLs —
+  Android 13+ themed icons now work.
+
+Verification: `:engine:test` (71 tests, 9 suites) and KDE's `ctest` (11
+suites, adds `RsvpSkipTest`) all green; `:app:assembleDebug`/`lintDebug`
+clean; KDE `cmake --build` clean and its Settings/Library QML changes
+screenshotted via the `RSVP_TEST_SHOT_DIR`/`RSVP_TEST_OPEN_SETTINGS`
+harness on the user's real display (preview, reset button, new accent
+list, and font-per-entry all confirmed rendering correctly) before that
+session ended. **Not** re-verified on the phone — a fresh debug APK still
+needs installing over the one already tested.
+
+**KDE dead-input bug + slider/preview follow-ups → shipped in `v0.1.5`
+(Sep 2026, pushed to `main`)** — the user reported the `v0.1.4`-plus-fixes
+KDE build had **no clickable buttons anywhere**, and asked for two more
+things on Android once that was sorted:
+
+- **Root cause, found via a from-scratch offline synthetic-click harness**
+  (`QTest::mouseClick` + `QT_QPA_PLATFORM=offscreen`, since Wayland doesn't
+  support in-process synthetic input and the user couldn't be asked to
+  keep testing live): `SettingsPage.qml`'s `positionPreviewOverlay` Item
+  was permanently parented into `applicationWindow().overlay`
+  (`QQuickOverlay`). Overlay only expects transient `Popup`s tracked via
+  open/close lifecycle signals — a plain, always-present `Item` parented
+  into it (even while `visible: false`) makes it start intercepting every
+  mouse press/release for the whole window, forever, with no visible
+  symptom. Fixed by wrapping it in a `Loader` (`active: pivotSlider.pressed
+  || verticalSlider.pressed`) so it's only ever created/parented while a
+  position slider is actually being dragged. Confirmed via git-bisecting
+  the diff file-by-file against `HEAD` (reverting only `SettingsPage.qml`
+  fixed it on its own), then via the user's own screenshots of a fully
+  working library + reader.
+- **Android's WPM slider redone** to match the already-correct "word(s)
+  per flash" slider: dropped the custom `Canvas`+`majorTickCount` dot
+  overlay (buggy-looking across several rounds) for the native
+  Material3 `steps` rendering, 10 dots at 100 WPM increments.
+- **Android custom-WPM field.** Since native `steps` only offers 10 round
+  presets, added a `WpmControl` composable: the 10-dot slider plus a
+  narrow "Custom" `OutlinedTextField` accepting any exact value in the
+  engine's real `60..1500` range, committing on IME Done / focus-loss (not
+  per-keystroke) and resyncing from external changes (slider drags, Reset
+  to defaults) via `LaunchedEffect`.
+- **Position-preview vs. real-reader mismatch, both apps.** The Settings-
+  page live preview (and KDE's full-window drag overlay) used different
+  margin constants than the real reader, so a slider position didn't
+  visually land in the same spot in both places. Fixed the horizontal
+  margins exactly (KDE: 0; Android: 24dp) and the vertical margin constant
+  to match (`Kirigami.Units.gridUnit` / 24dp); vertical still isn't
+  pixel-exact in either app since the real reader's available height is
+  reduced by a footer (chapter/time labels + playback controls) whose
+  height isn't a fixed constant — documented as a known residual gap in
+  code comments, not silently left as a claimed-perfect fix.
+
+Verification: KDE `ctest` 11/11 green, full `cmake --build` clean, RPM
+repackaged (`rsvp-reader-0.1.5-1.x86_64.rpm`). Android `:engine:test` 71
+green, `:app:assembleDebug`/`lintDebug` clean (0 errors), fresh APK built
+at `versionCode 10` / `0.1.5`. The click-fix was confirmed working by the
+user on real hardware via screenshots; the WPM/custom-field/position-
+preview changes shipped in the same APK build but were **not** individually
+re-confirmed by the user before this release.
 
 **EPUB/DOCX + article-extraction work → shipped in `v0.1.3` (Sep 2026;
 `v0.1.1` and `v0.1.2` were pulled — the installed binary wouldn't launch, then couldn't open anything; see the
@@ -459,21 +588,19 @@ Produces `rsvp-reader-0.1.0-1.x86_64.rpm`. `rpm -qip`/`-qlp`/`--requires`
 all check out. Still untested: `sudo dnf install ./rsvp-reader-*.rpm` on a
 clean machine.
 
-### 4. GitHub release — ✅ `v0.1.0`, `v0.1.3`, `v0.1.4` cut
+### 4. GitHub release — ✅ `v0.1.0`, `v0.1.3`, `v0.1.4`, `v0.1.5` cut
 
 `v0.1.0` has `rsvp-reader-0.1.0-1.x86_64.rpm` and `app-debug.apk` attached;
 `v0.1.3` — EPUB & DOCX support — `rsvp-reader-0.1.3-1.x86_64.rpm` + APK.
-`v0.1.4` — the KDE reader-UX overhaul — is currently **RPM only**
-(`rsvp-reader-0.1.4-1.x86_64.rpm`). The Android `v0.1.4` reader-UX port
-(this document's "Android reader-UX port" above) is code-complete,
-committed, and versioned `versionCode 5` / `0.1.4`, but its `app-debug.apk`
-has **not yet been built for and attached to a release** — that's a
-deliberate pending step, not an oversight (asked the user; holding off on
-a release deploy until they say go). Build one with `./gradlew
-:app:assembleDebug` and `gh release upload v0.1.4 app/build/outputs/apk/debug/app-debug.apk`
-when ready. Release notes should flag the same runtime-unverified caveats as
-the "Build & verify the Android app" section above. No CI/release-automation
-workflow in this repo (yet).
+`v0.1.4` — the KDE reader-UX overhaul — shipped RPM only at the time; its
+Android counterpart landed in `v0.1.5` instead. `v0.1.5` — the KDE
+dead-input fix plus the WPM-slider/custom-field/position-preview follow-ups
+(see "KDE dead-input bug + slider/preview follow-ups" above) — has both
+`rsvp-reader-0.1.5-1.x86_64.rpm` and `app-debug.apk` (`versionCode 10` /
+`0.1.5`) attached. Release notes flag the same runtime-unverified caveats as
+the "Build & verify the Android app" section above for anything not
+directly confirmed by the user. No CI/release-automation workflow in this
+repo (yet).
 
 ## Notes for whoever does this
 

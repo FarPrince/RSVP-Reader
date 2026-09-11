@@ -48,14 +48,15 @@ compiled and unit tested versus what was written and reviewed but not
 build-verified:
 
 - ✅ **`android/engine/`** — the pure-Kotlin RSVP engine, tokenizer, article
-  and EPUB/DOCX extraction, chapter/TOC model. Real `gradle test`, 65
-  passing JUnit 5 tests across 8 suites (added `RsvpMetricsTest`,
+  and EPUB/DOCX extraction, chapter/TOC model. Real `gradle test`, 71
+  passing JUnit 5 tests across 9 suites (added `RsvpMetricsTest`,
   `RsvpSeekTest`, `ChapterModelTest`, `RsvpSettingsTest` for the `v0.1.4`
-  reader-UX port), zero warnings.
+  reader-UX port and `RsvpSkipTest` for the post-testing feedback round),
+  zero warnings.
 - ✅ **`kde/` core library** (`RsvpEngine`, `RsvpTokenizer`, `ArticleExtractor`,
   `DocumentExtractor`, `LibraryModel`, `SettingsStore`, `ScreenInhibitor`,
   `Chapter`, `SingleInstanceGuard`, `NotificationHelper`) — real
-  `cmake --build` + `ctest`, 10 QtTest suites, all passing, clean under
+  `cmake --build` + `ctest`, 11 QtTest suites, all passing, clean under
   `-Wall -Wextra`. Buildable with `-DBUILD_QML_UI=OFF` wherever Qt6 is
   available, KDE Frameworks or not.
 - ✅ **`kde/qml/` + `kde/src/main.cpp`** (the Kirigami desktop shell) —

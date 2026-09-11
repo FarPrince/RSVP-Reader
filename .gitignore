@@ -9,6 +9,7 @@ android/.kotlin/
 
 # KDE / CMake
 kde/build*/
+kde/Testing/
 
 # OS cruft
 .DS_Store
