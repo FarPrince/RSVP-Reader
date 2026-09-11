@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Article
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,6 +61,8 @@ fun ReaderScreen(
     viewModel: MainViewModel,
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenDocumentView: () -> Unit,
+    onOpenChapters: () -> Unit,
 ) {
     val ui by viewModel.uiState.collectAsState()
     val settings by viewModel.settings.collectAsState()
@@ -109,6 +113,14 @@ fun ReaderScreen(
                         }
                     },
                     actions = {
+                        if (ui.chapters.isNotEmpty()) {
+                            IconButton(onClick = onOpenChapters) {
+                                Icon(Icons.Default.TableChart, contentDescription = "Chapters")
+                            }
+                        }
+                        IconButton(onClick = onOpenDocumentView) {
+                            Icon(Icons.Default.Article, contentDescription = "Normal view")
+                        }
                         IconButton(onClick = { focusMode = true }) {
                             Icon(Icons.Default.Fullscreen, contentDescription = "Focus mode")
                         }
@@ -192,8 +204,10 @@ fun ReaderScreen(
 
             if (!focusMode) {
                 Text(
-                    text = footerLabel(ui.remainingMillis, ui.wordsRemaining),
+                    text = footerLabel(ui.remainingMillis, ui.wordsRemaining, ui.currentChapterTitle),
                     style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth(),
                     textAlign = TextAlign.Center,
                 )
@@ -211,9 +225,10 @@ fun ReaderScreen(
     }
 }
 
-private fun footerLabel(remainingMillis: Long, wordsRemaining: Int): String {
+private fun footerLabel(remainingMillis: Long, wordsRemaining: Int, chapterTitle: String): String {
     val totalSeconds = remainingMillis / 1000
     val minutes = totalSeconds / 60
     val seconds = totalSeconds % 60
-    return "%d:%02d remaining   •   %d words left".format(minutes, seconds, wordsRemaining)
+    val base = "%d:%02d remaining   •   %d words left".format(minutes, seconds, wordsRemaining)
+    return if (chapterTitle.isNotEmpty()) "$chapterTitle   •   $base" else base
 }

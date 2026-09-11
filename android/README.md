@@ -1,7 +1,8 @@
 # RSVP Reader — Android
 
 An RSVP (speed-reading) app in Kotlin + Jetpack Compose, styled with
-**Material 3 Expressive**, integrated with the Android sharesheet.
+Material 3 (Material You dynamic color or a chosen accent, Light/Dark/System/
+OLED themes), integrated with the Android sharesheet.
 
 ## Features
 
@@ -26,6 +27,21 @@ An RSVP (speed-reading) app in Kotlin + Jetpack Compose, styled with
   (browser, etc.) into RSVP Reader via `ACTION_SEND`, or select text
   anywhere and pick "RSVP Reader" from the text-selection toolbar
   (`ACTION_PROCESS_TEXT`).
+- **Reader display**: a fixed on-screen pivot column (the flashed word's
+  first/ORP letter holds still; the word grows around it) with adjustable
+  pivot position and vertical placement, a `FocusFrame` guide (rules + tick +
+  inline progress bar), a dimmed preview of the words up to the next
+  sentence end, and "N words left" alongside the time estimate.
+- **EPUB chapter navigation**: table of contents parsed from the EPUB (EPUB3
+  `<nav epub:type="toc">`, else the EPUB2 NCX), with `#fragment` anchors
+  resolved to exact word positions and front-matter (cover/title
+  page/copyright/etc.) skipped so reading starts at the first real chapter.
+  A two-level chapter list (Settings-reachable "Chapters" screen, grouping
+  numbered chapters under their "Part"), plus a scrollable "Normal view" of
+  the whole document with tap-a-paragraph-to-seek and in-text search, both
+  opened in sync with the reader's current position.
+- Keeps the screen awake while actively playing and saves the reading
+  position on pause, app-background, or navigating away.
 
 ## Project layout
 
@@ -39,6 +55,13 @@ android/
   app/                    the actual Android app: Compose UI, Room, DataStore,
                            the manifest with the sharesheet / process-text /
                            VIEW (.epub/.docx) intent filters, depends on `engine`.
+    src/main/kotlin/.../ui/screens/     LibraryScreen, ReaderScreen, SettingsScreen,
+                                          DocumentView (scrollable normal view + search)
+    src/main/kotlin/.../ui/components/  WordDisplay, FocusFrame, PlaybackControls,
+                                          ChapterDrawer (two-level table of contents)
+    src/main/kotlin/.../data/           SettingsRepository (DataStore), LibraryRepository
+                                          + LibraryDatabase (Room, with a v1->v2 migration
+                                          for the chapter columns)
 ```
 
 `engine` is a separate composite Gradle build specifically so it (and only
@@ -57,15 +80,13 @@ Requires the Android SDK (compileSdk 36) and network access to Google's
 Maven repository (`dl.google.com` / `maven.google.com`) for the Android
 Gradle Plugin and AndroidX artifacts.
 
-Dependency versions (`app/build.gradle.kts`, `build.gradle.kts`) were picked
-as reasonably current at the time of writing but **not** resolved/verified
-against Google's Maven from this environment (see below) — if a version
-fails to resolve, bump it to the current stable release from
-[developer.android.com](https://developer.android.com/jetpack/androidx/versions)
-for the library in question. In particular, `androidx.compose.material3`
-is pinned above the Compose BOM specifically to get **Material 3
-Expressive** (`MaterialExpressiveTheme`); check for a newer `material3`
-release before shipping.
+Dependency versions (`app/build.gradle.kts`, `build.gradle.kts`) are pinned
+to specific releases rather than left to the Compose BOM's default —
+`androidx.compose.material3:material3:1.4.0` is declared explicitly because
+Material 3 Expressive (`MaterialExpressiveTheme`) was still `internal` there;
+the app currently themes with the stable `MaterialTheme` instead (see
+`ui/theme/Theme.kt`). Bump to a newer `material3` release (and switch to
+`MaterialExpressiveTheme`) once Expressive graduates out of alpha.
 
 ## Bundled fonts
 
@@ -85,32 +106,40 @@ is roughly 830 KB across the six files.
 
 ## Verification status
 
-**The `engine` module is fully built and unit tested in this repo's own
-tooling** — it's a plain Kotlin/JVM Gradle project (Kotlin, kotlinx-coroutines,
-Jsoup, OkHttp, JUnit 5, all resolved from Maven Central + the Gradle Plugin
-Portal) with no Android dependency:
+**`engine`** is a plain Kotlin/JVM Gradle project (Kotlin, kotlinx-coroutines,
+kotlinx-serialization, Jsoup, OkHttp, JUnit 5) with no Android dependency, and
+is fully built and unit tested:
 
 ```
 cd android
-./gradlew :engine:test     # RSVP engine, tokenizer, article + document extraction
+./gradlew :engine:test     # RSVP engine, tokenizer, seek/chapters, article + document extraction
 ```
 
-The `DocumentExtractor` tests build EPUB/DOCX fixtures in memory with
-`ZipOutputStream` and assert title, body text, spine order, surviving
-paragraph breaks, and clean failure on non-zip / missing-part input. The
-`ArticleExtractor` tests run against the Readability4J-backed `extract()`.
+As of the v0.1.4 reader-UX port this is 65 JUnit 5 tests across 8 suites:
+`RsvpTokenizerTest`, `RsvpEngineTest`, `RsvpMetricsTest`, `RsvpSeekTest`,
+`ChapterModelTest`, `ArticleExtractorTest`, `DocumentExtractorTest`,
+`RsvpSettingsTest`. The `DocumentExtractor`/`ChapterModelTest` tests build
+EPUB/DOCX fixtures in memory with `ZipOutputStream` and cover title/body
+extraction, spine order, NCX and EPUB3 nav table-of-contents parsing,
+`#fragment` anchor resolution, the front-matter skip heuristic, and clean
+failure on malformed input.
 
-**The `:app` module (the actual Android app — Compose UI, Room, DataStore,
-the manifest) has not been compiled in this environment.** Android's own
-Maven repository (`dl.google.com`/`maven.google.com`), which the Android
-Gradle Plugin and every AndroidX/Compose artifact are hosted on, was
-unreachable through this sandbox's network policy (`CONNECT` to
-`dl.google.com:443` was rejected with a policy 403) — plain Maven Central
-and the Gradle Plugin Portal were reachable, which is what let `engine` get
-real build+test coverage, but there was no way to fetch `com.android.tools.build:gradle`
-or any `androidx.*`/`androidx.compose.*` package to actually compile `:app`.
-The Kotlin in `:app` was written carefully and reviewed manually, and it
-consumes the already-tested `engine` module for all the non-trivial logic
-(tokenizing, timing, ORP, article extraction), but **build it yourself
-(`./gradlew assembleDebug`) before relying on it** — that first real
-compile is the one thing this repo's own tooling couldn't do.
+**`:app`** (the actual Android app — Compose UI, Room, DataStore) builds a
+debug APK and passes lint in this repo's own toolchain (JDK 21, Gradle 8.14,
+`compileSdk`/`platforms;android-36` + `build-tools;36.0.0`):
+
+```
+cd android
+./gradlew :app:assembleDebug   # -> app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:lintDebug       # 0 errors
+```
+
+**Not done: installing or running the app on a device or emulator.** No
+Android device/emulator is available in this environment, so the Compose UI,
+Room persistence (including the v1→v2 chapter-column migration), DataStore
+settings, keep-screen-awake, immersive Focus mode, Material You/accent
+theming, bundled-font rendering, sharesheet/file-open flows, and the EPUB
+chapter navigation are all built and reviewed but **runtime-unverified** —
+install the built APK on real hardware before relying on it. This mirrors
+the KDE app's own situation (built + unit tested here, click-tested by the
+user under a real desktop session).

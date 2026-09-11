@@ -9,6 +9,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.farprince.rsvpreader.RsvpReaderApp
 import io.github.farprince.rsvpreader.engine.ArticleExtractor
+import io.github.farprince.rsvpreader.engine.Chapter
 import io.github.farprince.rsvpreader.engine.DocumentExtractor
 import io.github.farprince.rsvpreader.engine.ExtractedArticle
 import io.github.farprince.rsvpreader.engine.ReadingSession
@@ -16,6 +17,8 @@ import io.github.farprince.rsvpreader.engine.RsvpChunk
 import io.github.farprince.rsvpreader.engine.RsvpEngine
 import io.github.farprince.rsvpreader.engine.RsvpSettings
 import io.github.farprince.rsvpreader.engine.RsvpTokenizer
+import io.github.farprince.rsvpreader.engine.chaptersFromJson
+import io.github.farprince.rsvpreader.engine.chaptersToJson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -43,6 +46,12 @@ data class ReaderUiState(
     val loadError: String? = null,
     val wordsRemaining: Int = 0,
     val trailingContext: String = "",
+    val chapters: List<Chapter> = emptyList(),
+    val currentChapterIndex: Int = -1,
+    val currentChapterTitle: String = "",
+    val sourceText: String = "",
+    val currentCharOffset: Int = 0,
+    val totalWords: Int = 0,
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -114,10 +123,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         else -> ExtractedArticle(title = fallbackTitle, text = readText(resolver, uri))
                     }
-                    ExtractedArticle(article.title.ifBlank { fallbackTitle }, article.text)
+                    article.copy(title = article.title.ifBlank { fallbackTitle })
                 }
             }.onSuccess {
-                loadText(title = it.title, text = it.text, sourceUrl = uri.toString())
+                loadText(
+                    title = it.title,
+                    text = it.text,
+                    sourceUrl = uri.toString(),
+                    chapters = it.chapters,
+                    firstChapterStartWord = it.firstChapterStartWord,
+                )
             }.onFailure {
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
@@ -153,18 +168,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun loadText(title: String, text: String, sourceUrl: String? = null) {
+    fun loadText(
+        title: String,
+        text: String,
+        sourceUrl: String? = null,
+        chapters: List<Chapter> = emptyList(),
+        firstChapterStartWord: Int = 0,
+    ) {
         pause()
         val session = ReadingSession(
             title = title,
             sourceUrl = sourceUrl,
             text = text,
             createdAtEpochMillis = System.currentTimeMillis(),
+            chaptersJson = chaptersToJson(chapters),
+            firstChapterStartWord = firstChapterStartWord,
         )
         activeSession = session
         lastPersistedIndex = -1
         val chunks = RsvpTokenizer.tokenize(session.text, settings.value)
         engine.updateChunks(chunks, preservePosition = false)
+        engine.setDocument(session.text, chapters)
+        if (firstChapterStartWord > 0) engine.seekToWord(firstChapterStartWord)
         _uiState.value = ReaderUiState(title = session.title, isLoading = false)
         publishState()
         viewModelScope.launch {
@@ -179,7 +204,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         activeSession = session
         val chunks = RsvpTokenizer.tokenize(session.text, settings.value)
         engine.updateChunks(chunks, preservePosition = false)
-        engine.seekTo(session.lastChunkIndex)
+        engine.setDocument(session.text, chaptersFromJson(session.chaptersJson))
+        if (session.lastChunkIndex > 0) {
+            engine.seekTo(session.lastChunkIndex)
+        } else {
+            engine.seekToWord(session.firstChapterStartWord)
+        }
         lastPersistedIndex = engine.currentIndex // already stored as this on disk
         _uiState.value = ReaderUiState(title = session.title)
         publishState()
@@ -234,6 +264,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         persistProgress()
     }
 
+    /** Jumps to the word at character offset [charOffset] in the document's full text (normal view -> reader). */
+    fun seekToCharOffset(charOffset: Int) {
+        pause()
+        engine.seekToCharOffset(charOffset)
+        publishState()
+        persistProgress()
+    }
+
+    /** Jumps to the start of chapter [chapterIndex] (chapter drawer -> reader). */
+    fun seekToChapter(chapterIndex: Int) {
+        pause()
+        engine.seekToChapter(chapterIndex)
+        publishState()
+        persistProgress()
+    }
+
     /** Applies a settings change and re-tokenizes the active text at the same read-through position. */
     fun updateSettings(transform: (RsvpSettings) -> RsvpSettings) {
         viewModelScope.launch {
@@ -277,6 +323,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             isLoading = false,
             wordsRemaining = engine.wordsRemaining,
             trailingContext = engine.trailingContext(),
+            chapters = engine.chapters,
+            currentChapterIndex = engine.currentChapter,
+            currentChapterTitle = engine.chapters.getOrNull(engine.currentChapter)?.title.orEmpty(),
+            sourceText = engine.sourceText,
+            currentCharOffset = engine.currentCharOffset,
+            totalWords = engine.totalWords,
         )
     }
 }

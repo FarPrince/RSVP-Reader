@@ -1,5 +1,6 @@
 plugins {
     kotlin("jvm") version "2.2.21"
+    kotlin("plugin.serialization") version "2.2.21"
 }
 
 group = "io.github.farprince.rsvpreader"
@@ -11,6 +12,8 @@ repositories {
 
 dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
+    // Chapter (table-of-contents) JSON, stored in the library's chaptersJson column.
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
     implementation("org.jsoup:jsoup:1.23.2")
     // Faithful Kotlin port of Mozilla Readability.js for the URL/HTML path.
     // Pulls a stale transitive jsoup (1.11.2) that our explicit 1.23.2 wins over,

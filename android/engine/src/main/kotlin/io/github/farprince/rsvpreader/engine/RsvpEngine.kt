@@ -22,6 +22,27 @@ class RsvpEngine(chunks: List<RsvpChunk> = emptyList()) {
 
     val size: Int get() = chunks.size
 
+    /**
+     * Full text of the loaded document (for the scrollable "normal view" and its
+     * search) and its table of contents (empty when the document carries none).
+     * Set by [setDocument], normally called right after [updateChunks] loads a
+     * fresh document -- a settings-driven [updateChunks] re-tokenize on its own
+     * leaves both untouched, since the underlying text hasn't changed.
+     */
+    var sourceText: String = ""
+        private set
+
+    var chapters: List<Chapter> = emptyList()
+        private set
+
+    /** Associates the current [chunks] with the [sourceText] they came from and
+     *  its table of contents, enabling [seekToWord]/[seekToChapter]/[seekToCharOffset]
+     *  and [currentChapter]/[currentCharOffset]. */
+    fun setDocument(sourceText: String, chapters: List<Chapter> = emptyList()) {
+        this.sourceText = sourceText
+        this.chapters = chapters
+    }
+
     val currentChunk: RsvpChunk?
         get() = chunks.getOrNull(currentIndex)
 
@@ -57,6 +78,80 @@ class RsvpEngine(chunks: List<RsvpChunk> = emptyList()) {
             if (chunk.isSentenceEnd || chunk.isParagraphEnd || sb.length >= maxChars) break
         }
         return sb.toString()
+    }
+
+    /** Index into [chapters] of the last chapter that has started, or -1 when the
+     *  loaded document carries no table of contents. */
+    val currentChapter: Int
+        get() {
+            if (chapters.isEmpty()) return -1
+            val word = chunks.getOrNull(currentIndex)?.sourceWordRange?.first
+                ?: chunks.lastOrNull()?.sourceWordRange?.first // finished -- report the final chapter
+                ?: 0
+            var index = 0
+            for (i in chapters.indices) {
+                if (chapters[i].startWord <= word) index = i else break
+            }
+            return index
+        }
+
+    /** Character offset in [sourceText] where the current chunk's first word
+     *  begins -- the inverse of [seekToCharOffset], for the normal view to
+     *  scroll to the reader's position. */
+    val currentCharOffset: Int
+        get() {
+            val chunk = chunks.getOrNull(currentIndex)
+                ?: return if (currentIndex >= chunks.size && chunks.isNotEmpty()) sourceText.length else 0
+            val targetWord = chunk.sourceWordRange.first
+            var words = 0
+            var inWord = false
+            for (i in sourceText.indices) {
+                if (sourceText[i].isWhitespace()) {
+                    inWord = false
+                } else if (!inWord) {
+                    if (words == targetWord) return i
+                    words++
+                    inWord = true
+                }
+            }
+            return sourceText.length
+        }
+
+    /** Last chunk whose `sourceWordRange.first` is `<= wordIndex` (chunks are ascending). */
+    private fun chunkIndexForWord(wordIndex: Int): Int {
+        if (chunks.isEmpty()) return 0
+        var lo = 0
+        var hi = chunks.size - 1
+        var result = 0
+        while (lo <= hi) {
+            val mid = (lo + hi) / 2
+            if (chunks[mid].sourceWordRange.first <= wordIndex) {
+                result = mid
+                lo = mid + 1
+            } else {
+                hi = mid - 1
+            }
+        }
+        return result
+    }
+
+    /** Jumps so the flashed chunk is the one containing global word [wordIndex]. */
+    fun seekToWord(wordIndex: Int) {
+        seekTo(chunkIndexForWord(wordIndex))
+    }
+
+    /** Jumps to the start of chapter [chapterIndex] (an index into [chapters]). */
+    fun seekToChapter(chapterIndex: Int) {
+        if (chapterIndex < 0 || chapterIndex >= chapters.size) return
+        seekToWord(chapters[chapterIndex].startWord)
+    }
+
+    /** Jumps to the word at character offset [charOffset] in [sourceText]. */
+    fun seekToCharOffset(charOffset: Int) {
+        val clamped = charOffset.coerceIn(0, sourceText.length)
+        val prefix = sourceText.substring(0, clamped).trim()
+        val wordIndex = if (prefix.isEmpty()) 0 else prefix.split(Regex("\\s+")).size
+        seekToWord(wordIndex)
     }
 
     fun play() {

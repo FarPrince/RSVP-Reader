@@ -68,6 +68,10 @@ class DocumentExtractorTest {
         assertTrue(result.text.contains("Chapter two begins"))
         assertTrue(result.text.indexOf("first paragraph") < result.text.indexOf("Chapter two"))
         assertTrue(result.text.contains("\n\n"), "chapters/paragraphs should be blank-line separated")
+        // No NCX/nav in this fixture -> one marker per spine doc, titled by its <h1> or "Chapter N".
+        assertEquals(listOf("Chapter One", "Chapter 2"), result.chapters.map { it.title })
+        assertEquals(0, result.chapters[0].startWord)
+        assertEquals(0, result.firstChapterStartWord) // "Chapter One" itself reads as real-chapter labelled
     }
 
     @Test

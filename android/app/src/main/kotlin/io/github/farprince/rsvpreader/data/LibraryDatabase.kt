@@ -11,6 +11,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import io.github.farprince.rsvpreader.engine.ReadingSession
 import kotlinx.coroutines.flow.Flow
 
@@ -22,6 +24,8 @@ data class ReadingSessionEntity(
     val text: String,
     val createdAtEpochMillis: Long,
     val lastChunkIndex: Int,
+    val chaptersJson: String = "",
+    val firstChapterStartWord: Int = 0,
 )
 
 fun ReadingSessionEntity.toDomain() = ReadingSession(
@@ -31,6 +35,8 @@ fun ReadingSessionEntity.toDomain() = ReadingSession(
     text = text,
     createdAtEpochMillis = createdAtEpochMillis,
     lastChunkIndex = lastChunkIndex,
+    chaptersJson = chaptersJson,
+    firstChapterStartWord = firstChapterStartWord,
 )
 
 fun ReadingSession.toEntity() = ReadingSessionEntity(
@@ -40,12 +46,17 @@ fun ReadingSession.toEntity() = ReadingSessionEntity(
     text = text,
     createdAtEpochMillis = createdAtEpochMillis,
     lastChunkIndex = lastChunkIndex,
+    chaptersJson = chaptersJson,
+    firstChapterStartWord = firstChapterStartWord,
 )
 
 @Dao
 interface ReadingSessionDao {
     @Query("SELECT * FROM reading_sessions ORDER BY createdAtEpochMillis DESC")
     fun observeAll(): Flow<List<ReadingSessionEntity>>
+
+    @Query("SELECT * FROM reading_sessions WHERE id = :id")
+    suspend fun byId(id: Long): ReadingSessionEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(session: ReadingSessionEntity): Long
@@ -57,7 +68,15 @@ interface ReadingSessionDao {
     suspend fun delete(session: ReadingSessionEntity)
 }
 
-@Database(entities = [ReadingSessionEntity::class], version = 1, exportSchema = false)
+/** Adds the EPUB chapter columns (v0.1.4). Existing rows get "" / 0 -- "no chapters known". */
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE reading_sessions ADD COLUMN chaptersJson TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE reading_sessions ADD COLUMN firstChapterStartWord INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+@Database(entities = [ReadingSessionEntity::class], version = 2, exportSchema = false)
 abstract class LibraryDatabase : RoomDatabase() {
     abstract fun readingSessionDao(): ReadingSessionDao
 
@@ -71,7 +90,7 @@ abstract class LibraryDatabase : RoomDatabase() {
                     context.applicationContext,
                     LibraryDatabase::class.java,
                     "rsvp-library.db",
-                ).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2).build().also { instance = it }
             }
     }
 }

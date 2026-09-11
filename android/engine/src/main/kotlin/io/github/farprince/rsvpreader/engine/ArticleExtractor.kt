@@ -5,7 +5,14 @@ import net.dankito.readability4j.model.ReadabilityOptions
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 
-data class ExtractedArticle(val title: String, val text: String)
+data class ExtractedArticle(
+    val title: String,
+    val text: String,
+    /** EPUB table of contents, if any. Always empty for articles/DOCX. */
+    val chapters: List<Chapter> = emptyList(),
+    /** Global word index where real reading should start (skips EPUB front matter). */
+    val firstChapterStartWord: Int = 0,
+)
 
 /**
  * Article extraction from raw HTML.

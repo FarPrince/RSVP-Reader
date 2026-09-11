@@ -11,6 +11,10 @@ data class ReadingSession(
     val text: String,
     val createdAtEpochMillis: Long,
     val lastChunkIndex: Int = 0,
+    /** [chaptersToJson] of the document's EPUB table of contents; "" when it has none. */
+    val chaptersJson: String = "",
+    /** Global word index where real reading starts (skips EPUB front matter). */
+    val firstChapterStartWord: Int = 0,
 ) {
     val wordCount: Int
         get() = text.trim().let { if (it.isEmpty()) 0 else it.split(Regex("\\s+")).size }

@@ -22,6 +22,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import io.github.farprince.rsvpreader.ui.MainViewModel
+import io.github.farprince.rsvpreader.ui.components.ChapterDrawer
+import io.github.farprince.rsvpreader.ui.screens.DocumentView
 import io.github.farprince.rsvpreader.ui.screens.LibraryScreen
 import io.github.farprince.rsvpreader.ui.screens.ReaderScreen
 import io.github.farprince.rsvpreader.ui.screens.SettingsScreen
@@ -30,6 +32,8 @@ import io.github.farprince.rsvpreader.ui.theme.RsvpReaderTheme
 private const val ROUTE_LIBRARY = "library"
 private const val ROUTE_READER = "reader"
 private const val ROUTE_SETTINGS = "settings"
+private const val ROUTE_DOCUMENT = "document"
+private const val ROUTE_CHAPTERS = "chapters"
 
 class MainActivity : ComponentActivity() {
 
@@ -82,10 +86,42 @@ class MainActivity : ComponentActivity() {
                             onOpenSettings = {
                                 navController.navigate(ROUTE_SETTINGS) { launchSingleTop = true }
                             },
+                            onOpenDocumentView = {
+                                navController.navigate(ROUTE_DOCUMENT) { launchSingleTop = true }
+                            },
+                            onOpenChapters = {
+                                navController.navigate(ROUTE_CHAPTERS) { launchSingleTop = true }
+                            },
                         )
                     }
                     composable(ROUTE_SETTINGS) {
                         SettingsScreen(viewModel = vm, onBack = { navController.popBackStack() })
+                    }
+                    composable(ROUTE_DOCUMENT) {
+                        DocumentView(
+                            viewModel = vm,
+                            onOpenReader = { navController.popBackStack() },
+                            onOpenChapters = {
+                                navController.navigate(ROUTE_CHAPTERS) { launchSingleTop = true }
+                            },
+                        )
+                    }
+                    composable(ROUTE_CHAPTERS) {
+                        val ui by vm.uiState.collectAsState()
+                        ChapterDrawer(
+                            chapters = ui.chapters,
+                            currentChapterIndex = ui.currentChapterIndex,
+                            totalWords = ui.totalWords,
+                            onBack = { navController.popBackStack() },
+                            onSelectChapter = { index ->
+                                vm.seekToChapter(index)
+                                // Jump straight to the reader, past Document view if that's how we got here.
+                                navController.navigate(ROUTE_READER) {
+                                    popUpTo(ROUTE_LIBRARY)
+                                    launchSingleTop = true
+                                }
+                            },
+                        )
                     }
                 }
             }
