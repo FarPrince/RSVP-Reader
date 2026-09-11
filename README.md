@@ -47,9 +47,11 @@ KDE Frameworks 6, and network access that blocked Google's Maven repo
 compiled and unit tested versus what was written and reviewed but not
 build-verified:
 
-- ✅ **`android/engine/`** — the pure-Kotlin RSVP engine, tokenizer, and
-  article extractor. Real `gradle test`, 26 passing assertions, zero
-  warnings.
+- ✅ **`android/engine/`** — the pure-Kotlin RSVP engine, tokenizer, article
+  and EPUB/DOCX extraction, chapter/TOC model. Real `gradle test`, 65
+  passing JUnit 5 tests across 8 suites (added `RsvpMetricsTest`,
+  `RsvpSeekTest`, `ChapterModelTest`, `RsvpSettingsTest` for the `v0.1.4`
+  reader-UX port), zero warnings.
 - ✅ **`kde/` core library** (`RsvpEngine`, `RsvpTokenizer`, `ArticleExtractor`,
   `DocumentExtractor`, `LibraryModel`, `SettingsStore`, `ScreenInhibitor`,
   `Chapter`, `SingleInstanceGuard`, `NotificationHelper`) — real
@@ -64,9 +66,13 @@ build-verified:
   under Plasma but not click-tested end to end in one sustained session —
   see [`CLAUDE.md`](CLAUDE.md).
 - ⚠️ **`android/app/`** (the actual Android app: Compose UI, Room, DataStore,
-  the manifest) — builds a debug APK (AGP 8.11.2, Kotlin 2.2.21, JDK 21),
-  **not yet installed or run** on a device/emulator, and does **not** have
-  the KDE app's `v0.1.4` reader-UX features yet.
+  the manifest) — builds a debug APK and passes lint (AGP 8.11.2, Kotlin
+  2.2.21, JDK 21) with the same `v0.1.4` reader-UX feature set as the KDE
+  app (fixed pivot, focus frame, OLED theme + accent + bundled fonts, Focus
+  mode, EPUB chapter navigation + normal view + search) — ported per
+  [`android/README.md`](android/README.md#verification-status). **Not yet
+  installed or run** on a device/emulator; no Android hardware available in
+  this environment.
 
 Each subproject's README has the exact commands to build and verify the
 unverified half yourself (an Android SDK + network to Google's Maven for

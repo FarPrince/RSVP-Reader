@@ -3,7 +3,8 @@
 Two independent, idiomatically-native RSVP (speed-reading) apps sharing a
 design, not code:
 
-- `android/` — Kotlin + Jetpack Compose + Material 3 Expressive.
+- `android/` — Kotlin + Jetpack Compose + Material 3 (stable `MaterialTheme`;
+  Expressive is still internal in material3 1.4.0).
 - `kde/` — C++20 + Qt6 + Kirigami (KDE Frameworks 6).
 
 Full context (feature set, architecture rationale, per-app details) is in
@@ -14,8 +15,9 @@ those first.
 
 Both halves now compile for real. The KDE app was built, run, and packaged
 on a Fedora KDE machine (Qt 6.11, KF6 Kirigami 6.29). The Android app now
-builds a debug APK (AGP 8.11.2, Kotlin 2.2.21, JDK 21) but has not been
-installed or run on a device/emulator.
+builds a debug APK (AGP 8.11.2, Kotlin 2.2.21, JDK 21) and both apps carry
+the same `v0.1.4` reader-UX feature set, but the Android app has not been
+installed or run on a device/emulator (no hardware available here).
 
 **KDE reader-UX overhaul → shipped in `v0.1.4` (Sep 2026), KDE only,
 Android unchanged.** A four-batch overhaul bringing the KDE reader to
@@ -74,8 +76,80 @@ Claude: a sustained click-through of every path in one Plasma session
 (each batch got a user spot-check and targeted screenshot verification via
 the real-display `RSVP_TEST_SHOT_DIR` harness — `grabWindow` works under
 real KWin but not `QT_QPA_PLATFORM=offscreen`; `kwin_wayland --virtual`
-hangs in this environment). Android has none of these features yet — that
-port is the next piece of work.
+hangs in this environment).
+
+**Android reader-UX port → shipped in `v0.1.4` (Sep 2026), bringing Android
+to the same feature set as the KDE overhaul above.** Four batches mirroring
+the KDE plan, per the approved plan `foamy-tumbling-moon.md`, delivered as
+four commits (not yet pushed/reviewed by the user — Android has no device
+here to spot-check against, so verification per batch was build + lint +
+unit tests only, explicitly called out as runtime-unverified in each commit):
+
+- **Batch A — reader display.** `RsvpChunk.isSentenceEnd` +
+  first-word `orpIndex` for multi-word chunks (same tokenizer change as
+  KDE); `RsvpSettings.pivotFraction`/`readerOffsetFraction`; `RsvpEngine`
+  gains `wordsRemaining`/`totalWords`/`trailingContext()`. `WordDisplay`
+  gets a fixed pivot column via `rememberTextMeasurer()` (measures the
+  plain pre-pivot substring + half the pivot glyph, offsets the chunk so
+  the pivot sits on a fixed x); new `FocusFrame` Canvas overlay (guide
+  rules + tick + progress bar); `ReaderScreen` derives the pivot/vertical
+  position from settings and shows "M:SS remaining • N words left";
+  `SettingsScreen` gains the two matching sliders.
+- **Batch B — persistence & keep-awake.** `KeepScreenOn` composable
+  (`FLAG_KEEP_SCREEN_ON` toggled via a `Context.findActivity()` walk, the
+  Android analog of `ScreenInhibitor`) driven by `ui.isPlaying`; the reader
+  observes the lifecycle and calls `pause()` on `ON_STOP`; `pause()` now
+  also persists progress (guarded by a `lastPersistedIndex` so repeat
+  writes are skipped); reader/settings navigation uses
+  `launchSingleTop`/`popUpTo` so repeated shares don't stack screens.
+- **Batch C — theming & fonts.** `AppTheme.BLACK` (OLED) forces the dark
+  scheme to true black with a near-white (`0xFFE0E0E0`) foreground;
+  `accentArgb` (0 = follow Material You) always wins over dynamic color
+  when set; three bundled OFL reading fonts (Atkinson Hyperlegible Next,
+  Literata, Lexend) in `res/font/` — Google Fonts ships Literata/Lexend
+  only as variable fonts, so their static Regular/700 instances were cut
+  locally with `fonttools varLib.instancer` (Literata at `opsz=18`) rather
+  than fetched pre-built; `ui/theme/ReaderFonts.kt` maps the three keys to
+  `FontFamily`s directly (no XML font-family resource needed). Fullscreen
+  Focus mode hides the app bar/controls/footer and the system bars
+  (`WindowInsetsControllerCompat`), exited by its own button, a long-press,
+  or back — not persisted, mirroring KDE always starting Focus mode off.
+- **Batch D — document navigation.** New `Chapter.kt`
+  (`@Serializable data class Chapter(title, startWord)` +
+  `chaptersToJson`/`chaptersFromJson` via kotlinx.serialization, added as a
+  dependency of `engine` only). `DocumentExtractor.extractEpub` now parses
+  the EPUB3 `<nav epub:type="toc">` or EPUB2 NCX, resolves `#fragment`
+  anchors to word offsets (`htmlToPlainText` gained an
+  `anchorWordOffsets` out-param), and runs the same two-pass front-matter
+  skip as KDE (an explicit "Chapter/Part" heading wins over an earlier
+  substantial-but-unlabelled section). `RsvpEngine` gains
+  `sourceText`/`chapters` (via `setDocument`, called right after
+  `updateChunks` on a document load — a settings-only re-tokenize leaves
+  them alone) plus `seekToWord`/`seekToChapter`/`seekToCharOffset` and
+  `currentChapter`/`currentCharOffset` — **the engine is the only
+  text→position mapper; Compose never re-tokenizes.** Room bumped to
+  `version = 2` with an explicit `Migration(1, 2)` adding
+  `chaptersJson`/`firstChapterStartWord` columns (`NOT NULL DEFAULT`,
+  cleaner than KDE's `PRAGMA` probe since Room requires a registered
+  migration or it throws on the schema bump). New `DocumentView.kt`
+  (scrollable normal view: tap a paragraph to seek, in-text search, opens
+  synced to `currentCharOffset`) and `ui/components/ChapterDrawer.kt` (a
+  two-level chapter tree grouping numbered chapters under a "Part",
+  rendered as its own nav destination rather than an overlay drawer — a
+  deliberate Android-idiom adaptation of the KDE `OverlayDrawer`, since the
+  app already treats Settings the same way). The existing
+  `Icons.Default.Delete` library-row button already rendered fine on
+  Android — the invisible-button bug KDE hit was Kirigami-specific, no fix
+  needed there.
+
+`engine` test count went from the pre-overhaul baseline to 65 across 8
+suites (added `RsvpMetricsTest`, `RsvpSeekTest`, `ChapterModelTest`,
+`RsvpSettingsTest`; extended `RsvpTokenizerTest`, `RsvpEngineTest`,
+`DocumentExtractorTest`); all green. `versionCode` bumped to 5 /
+`versionName "0.1.4"`. **Not** done by Claude: installing/running on a
+device or emulator — every Compose visual, Room migration-at-runtime,
+keep-screen-on, immersive Focus mode, Material You/accent rendering, and
+bundled-font rendering is unverified beyond compiling and a code review.
 
 **EPUB/DOCX + article-extraction work → shipped in `v0.1.3` (Sep 2026;
 `v0.1.1` and `v0.1.2` were pulled — the installed binary wouldn't launch, then couldn't open anything; see the
@@ -261,18 +335,39 @@ warning.
 The APK and RPM both build and are attached to the `v0.1.0` release. What
 remains is runtime verification on real hardware.
 
-### 1. Build & verify the Android app — ⚙️ BUILDS, not yet run
+### 1. Build & verify the Android app — ⚙️ BUILDS + LINTS clean (`v0.1.4`, Sep 2026); not yet run
 
 ```
 cd android
 export JAVA_HOME=<a JDK 21>          # AGP 8.11 wants 17-21; JDK 21 used here
 export ANDROID_HOME=<sdk>            # needs platforms;android-36, build-tools;36.0.0
-./gradlew :app:assembleDebug        # -> app/build/outputs/apk/debug/app-debug.apk
-./gradlew :app:lintDebug           # 0 errors / 12 benign warnings as of now
-./gradlew :engine:test             # 26 green
+./gradlew :app:assembleDebug        # -> app/build/outputs/apk/debug/app-debug.apk (versionCode 5 / 0.1.4)
+./gradlew :app:lintDebug           # 0 errors
+./gradlew :engine:test             # 65 green across 8 suites
 ```
 
-Still to do — install on a device/emulator and check:
+Reader-UX port (`v0.1.4`, mirrors the KDE overhaul below — build + lint +
+unit tests only, no device here, so all of this is **runtime-unverified**;
+see "Current status" for the per-batch breakdown):
+- Fixed pivot column holds while words change; `FocusFrame` rules + tick +
+  progress bar render; trailing context dims and clears at sentence ends.
+- Screen stays awake while playing, sleeps on pause; reading position saves
+  on pause / app-backgrounded (`ON_STOP`) / navigating away; reopening a
+  library row resumes there; repeated shares don't stack Reader screens.
+- Theme → OLED (Black): true-black background, legible near-white text;
+  accent swatches / "Dynamic" override Material You; the 3 bundled fonts
+  (Atkinson Hyperlegible, Literata, Lexend) render in the reader. Focus mode
+  hides all chrome and the system bars, exits via its button/long-press/back.
+- Open a real multi-chapter EPUB: reading starts at chapter 1, not the
+  cover; "Chapters" shows the two-level TOC and jumps correctly; "Normal
+  view" scrolls the whole document, opens at the reader's position, tapping
+  a paragraph starts RSVP there, search works.
+- A fresh install's Room database creates at `version 2` directly; an
+  upgrade from a `v0.1.3`-era `version 1` database exercises
+  `MIGRATION_1_2` (untested at runtime — no existing installed app here to
+  upgrade from).
+
+EPUB/article paths (unchanged since `v0.1.3`, still worth re-checking):
 - Sharing a URL or text from a browser into RSVP Reader shows up correctly
   (`ACTION_SEND`).
 - "Open with → RSVP Reader" on a real `.epub` and `.docx` from a file
@@ -282,11 +377,6 @@ Still to do — install on a device/emulator and check:
 - A shared news URL extracts cleanly via Readability4J.
 - Selecting text anywhere and choosing "RSVP Reader" from the
   text-selection toolbar works (`ACTION_PROCESS_TEXT`).
-- Speed/chunk-size/font/theme settings actually change playback and persist
-  across restarts (Room + DataStore).
-- Material You dynamic color looks right, light and dark. (Note: the theme
-  now uses the stable `MaterialTheme`, not `MaterialExpressiveTheme` —
-  see the fixes list above.)
 
 If a dependency needs another bump, the constraint chain is: Room needs
 KSP, KSP tracks Kotlin and currently tops out at `2.2.21-2.0.5`, so the
@@ -373,10 +463,17 @@ clean machine.
 
 `v0.1.0` has `rsvp-reader-0.1.0-1.x86_64.rpm` and `app-debug.apk` attached;
 `v0.1.3` — EPUB & DOCX support — `rsvp-reader-0.1.3-1.x86_64.rpm` + APK.
-`v0.1.4` — the KDE reader-UX overhaul — is **RPM only**
-(`rsvp-reader-0.1.4-1.x86_64.rpm`); the Android app is unchanged from
-`v0.1.3`. Release notes flag what has and hasn't been runtime-tested. No
-CI/release-automation workflow in this repo (yet).
+`v0.1.4` — the KDE reader-UX overhaul — is currently **RPM only**
+(`rsvp-reader-0.1.4-1.x86_64.rpm`). The Android `v0.1.4` reader-UX port
+(this document's "Android reader-UX port" above) is code-complete,
+committed, and versioned `versionCode 5` / `0.1.4`, but its `app-debug.apk`
+has **not yet been built for and attached to a release** — that's a
+deliberate pending step, not an oversight (asked the user; holding off on
+a release deploy until they say go). Build one with `./gradlew
+:app:assembleDebug` and `gh release upload v0.1.4 app/build/outputs/apk/debug/app-debug.apk`
+when ready. Release notes should flag the same runtime-unverified caveats as
+the "Build & verify the Android app" section above. No CI/release-automation
+workflow in this repo (yet).
 
 ## Notes for whoever does this
 
