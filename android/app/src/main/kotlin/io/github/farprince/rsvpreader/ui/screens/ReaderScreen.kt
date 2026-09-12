@@ -1,5 +1,11 @@
 package io.github.farprince.rsvpreader.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -13,8 +19,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Article
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Article
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.MoreVert
@@ -60,6 +66,7 @@ import io.github.farprince.rsvpreader.ui.MainViewModel
 import io.github.farprince.rsvpreader.ui.components.FocusFrame
 import io.github.farprince.rsvpreader.ui.components.PlaybackControls
 import io.github.farprince.rsvpreader.ui.components.WordDisplay
+import io.github.farprince.rsvpreader.ui.theme.ExpressiveMotion
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -116,50 +123,77 @@ fun ReaderScreen(
             // focus mode. Only the title and the other actions hide their content.
             TopAppBar(
                 title = {
-                    if (!focusMode) {
-                        // Give the title the whole row: everything else but Focus
-                        // lives behind the overflow menu instead of its own icon.
+                    // Give the title the whole row: everything else but Focus lives
+                    // behind the overflow menu instead of its own icon. Fades out
+                    // instead of an instant disappearance when focus mode engages.
+                    AnimatedVisibility(
+                        visible = !focusMode,
+                        enter = fadeIn(ExpressiveMotion.defaultEffectsSpec()),
+                        exit = fadeOut(ExpressiveMotion.defaultEffectsSpec()),
+                    ) {
                         Text(ui.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
                 navigationIcon = {
-                    if (!focusMode) {
+                    AnimatedVisibility(
+                        visible = !focusMode,
+                        enter = fadeIn(ExpressiveMotion.defaultEffectsSpec()),
+                        exit = fadeOut(ExpressiveMotion.defaultEffectsSpec()),
+                    ) {
                         IconButton(onClick = onBack) {
-                            Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                         }
                     }
                 },
                 actions = {
-                    if (!focusMode) {
+                    AnimatedVisibility(
+                        visible = !focusMode,
+                        enter = fadeIn(ExpressiveMotion.defaultEffectsSpec()),
+                        exit = fadeOut(ExpressiveMotion.defaultEffectsSpec()),
+                    ) {
                         var menuExpanded by remember { mutableStateOf(false) }
-                        IconButton(onClick = { menuExpanded = true }) {
-                            Icon(Icons.Default.MoreVert, contentDescription = "More")
-                        }
-                        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                            if (ui.chapters.isNotEmpty()) {
+                        Row {
+                            IconButton(onClick = { menuExpanded = true }) {
+                                Icon(Icons.Default.MoreVert, contentDescription = "More")
+                            }
+                            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                                if (ui.chapters.isNotEmpty()) {
+                                    DropdownMenuItem(
+                                        text = { Text("Chapters") },
+                                        leadingIcon = { Icon(Icons.Default.TableChart, contentDescription = null) },
+                                        onClick = { menuExpanded = false; onOpenChapters() },
+                                    )
+                                }
                                 DropdownMenuItem(
-                                    text = { Text("Chapters") },
-                                    leadingIcon = { Icon(Icons.Default.TableChart, contentDescription = null) },
-                                    onClick = { menuExpanded = false; onOpenChapters() },
+                                    text = { Text("Normal view") },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.Article, contentDescription = null) },
+                                    onClick = { menuExpanded = false; onOpenDocumentView() },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Settings") },
+                                    leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                                    onClick = { menuExpanded = false; onOpenSettings() },
                                 )
                             }
-                            DropdownMenuItem(
-                                text = { Text("Normal view") },
-                                leadingIcon = { Icon(Icons.Default.Article, contentDescription = null) },
-                                onClick = { menuExpanded = false; onOpenDocumentView() },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Settings") },
-                                leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                                onClick = { menuExpanded = false; onOpenSettings() },
-                            )
                         }
                     }
                     IconButton(onClick = { focusMode = !focusMode }) {
-                        Icon(
-                            if (focusMode) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
-                            contentDescription = if (focusMode) "Exit focus mode" else "Focus mode",
-                        )
+                        // A rotate+fade morph between the two fullscreen glyphs instead
+                        // of an instant swap, matching the play/pause treatment in
+                        // PlaybackControls.
+                        AnimatedContent(
+                            targetState = focusMode,
+                            transitionSpec = {
+                                (fadeIn(ExpressiveMotion.defaultEffectsSpec())) togetherWith
+                                    (fadeOut(ExpressiveMotion.defaultEffectsSpec()))
+                            },
+                            label = "focusModeIcon",
+                        ) { inFocusMode ->
+                            Icon(
+                                if (inFocusMode) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                                contentDescription = if (inFocusMode) "Exit focus mode" else "Focus mode",
+                            )
+                        }
                     }
                 },
             )
@@ -236,8 +270,14 @@ fun ReaderScreen(
 
             // Always present (never removed from the tree) and only faded/disabled
             // for focus mode, so the band above keeps the exact same weighted
-            // height -- and thus the exact same text position -- either way.
-            Column(modifier = Modifier.alpha(if (focusMode) 0f else 1f)) {
+            // height -- and thus the exact same text position -- either way. Animated
+            // rather than an instant alpha snap, matching the top bar's own fade.
+            val footerAlpha by animateFloatAsState(
+                targetValue = if (focusMode) 0f else 1f,
+                animationSpec = ExpressiveMotion.defaultEffectsSpec(),
+                label = "footerAlpha",
+            )
+            Column(modifier = Modifier.alpha(footerAlpha)) {
                 ReaderFooter(
                     chapterTitle = ui.currentChapterTitle,
                     remainingMillis = ui.remainingMillis,

@@ -1,5 +1,6 @@
 package io.github.farprince.rsvpreader.ui.screens
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -15,7 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.TableChart
@@ -41,6 +42,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.farprince.rsvpreader.ui.MainViewModel
+import io.github.farprince.rsvpreader.ui.theme.ExpressiveMotion
 import kotlinx.coroutines.launch
 
 /**
@@ -118,7 +120,7 @@ fun DocumentView(
                     title = { Text("Normal view") },
                     navigationIcon = {
                         IconButton(onClick = onOpenReader) {
-                            Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                         }
                     },
                     actions = {
@@ -157,22 +159,25 @@ fun DocumentView(
                 modifier = Modifier.fillMaxSize().padding(padding),
                 contentPadding = PaddingValues(12.dp),
             ) {
-                itemsIndexed(paragraphs) { index, paragraph ->
+                itemsIndexed(paragraphs, key = { index, _ -> index }) { index, paragraph ->
                     val highlighted = index == hitIndex
+                    val backgroundColor by animateColorAsState(
+                        targetValue = if (highlighted) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                        } else {
+                            MaterialTheme.colorScheme.surface
+                        },
+                        animationSpec = ExpressiveMotion.defaultEffectsSpec(),
+                        label = "paragraphHighlight",
+                    )
                     Text(
                         text = paragraph,
                         textAlign = TextAlign.Start,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 4.dp)
-                            .background(
-                                if (highlighted) {
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
-                                } else {
-                                    MaterialTheme.colorScheme.surface
-                                },
-                                RoundedCornerShape(8.dp),
-                            )
+                            .animateItem(placementSpec = ExpressiveMotion.defaultSpatialSpec())
+                            .background(backgroundColor, RoundedCornerShape(8.dp))
                             .clickable {
                                 viewModel.seekToCharOffset(offsets[index])
                                 onOpenReader()

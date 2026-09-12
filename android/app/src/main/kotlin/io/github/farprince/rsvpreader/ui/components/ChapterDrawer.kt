@@ -1,5 +1,6 @@
 package io.github.farprince.rsvpreader.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -13,9 +14,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,10 +30,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.farprince.rsvpreader.engine.Chapter
+import io.github.farprince.rsvpreader.ui.theme.ExpressiveMotion
 import kotlin.math.roundToInt
 
 /** One row of the two-level chapter tree built by [buildChapterTree]. */
@@ -113,7 +115,7 @@ fun ChapterDrawer(
                 title = { Text("Contents") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {
@@ -147,6 +149,7 @@ fun ChapterDrawer(
                                 onSelectChapter(node.chapterIndex)
                             }
                         },
+                        modifier = Modifier.animateItem(placementSpec = ExpressiveMotion.defaultSpatialSpec()),
                     )
                 }
             }
@@ -161,9 +164,10 @@ private fun ChapterRow(
     isCurrent: Boolean,
     percent: Int?,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .background(
@@ -174,10 +178,18 @@ private fun ChapterRow(
     ) {
         Spacer(Modifier.width((node.depth * 20).dp))
         if (node.isParent) {
+            // One glyph rotated 90° when expanded, instead of swapping to a
+            // different icon -- a smooth turn reads as "this section opened"
+            // more clearly than an instant icon replacement.
+            val rotation by animateFloatAsState(
+                targetValue = if (isExpanded) 90f else 0f,
+                animationSpec = ExpressiveMotion.defaultSpatialSpec(),
+                label = "chevronRotation",
+            )
             Icon(
-                if (isExpanded) Icons.Default.ExpandMore else Icons.Default.ChevronRight,
+                Icons.Default.ChevronRight,
                 contentDescription = null,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(20.dp).rotate(rotation),
             )
         } else {
             Spacer(Modifier.size(20.dp))

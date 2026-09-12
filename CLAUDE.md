@@ -18,7 +18,93 @@ on a Fedora KDE machine (Qt 6.11, KF6 Kirigami 6.29); the user has run it
 under a real Plasma session and confirmed it working. The Android app
 builds a debug APK (AGP 8.11.2, Kotlin 2.2.21, JDK 21); the user has now
 installed and run it on real hardware (see "KDE dead-input bug +
-slider/preview follow-ups" below). Both apps are at `v0.1.6`.
+slider/preview follow-ups" below). KDE is at `v0.1.6`; Android is at
+`v0.1.7` (see "Android Material 3 Expressive + predictive back +
+animations pass" below, local/unpushed).
+
+**Android Material 3 Expressive + predictive back + animations pass
+(Sep 2026, Android only, local/unpushed) — build/lint/unit-test verified
+only, no device or emulator was available this session.** A UI-quality
+pass across every screen, requested directly rather than surfaced by
+code review:
+
+- **Dependency bumps, deliberately short of a full AGP 9 migration.**
+  Bumped compose-bom `2024.12.01` → `2026.06.01`, `navigation-compose`
+  `2.8.5` → `2.9.8`, `lifecycle-*-compose` `2.8.7` → `2.10.0`,
+  `activity-compose` `1.9.3` → `1.13.0`. Investigated going further —
+  the newest compose-bom (`2026.09.00`), `navigation-compose` 2.10+ (for
+  its split `predictivePopEnterTransition`/`predictivePopExitTransition`
+  params), and material3 1.5.0-alpha (for public `MaterialExpressiveTheme`)
+  — but all three transitively require `compose-ui`/`foundation` 1.12.0+,
+  which needs compileSdk 37 / AGP 9.1+ (confirmed directly against Gradle's
+  own dependency-resolution errors, not just release notes: AGP is
+  already at a stable 9.4.0 and platform 37 is installable here, but
+  AGP 9 also wants Gradle 9.6 — a real toolchain migration with its own
+  KSP/Room-compatibility risk, out of scope for a UI pass with no device
+  to validate the result). Stayed on material3 **1.4.0 stable** and the
+  above compileSdk-36-compatible versions instead.
+- **Material 3 Expressive, applied without `MaterialExpressiveTheme`.**
+  Confirmed by reading the material3 1.4.0 sources (not just the version
+  number) that both `MaterialExpressiveTheme` and the public `MotionScheme`
+  type are still `internal` in this release — there is no supported way to
+  opt into a theme-wide expressive motion scheme yet. Added
+  `ui/theme/Motion.kt`'s `ExpressiveMotion` object, hand-mirroring the
+  exact spring constants material3 ships internally
+  (`androidx.compose.material3.tokens.ExpressiveMotionTokens`:
+  default/fast/slow spatial specs at damping 0.8/0.6/0.8 and stiffness
+  380/800/200, default effects spec at damping 1.0/stiffness 1600), and
+  used it everywhere a hand-written animation needed a spring instead of a
+  linear tween. `ui/theme/Theme.kt`'s doc comment records the exact
+  version wall for whoever revisits this once material3 1.5.0 (or later)
+  ships stable against a compileSdk-37-era toolchain.
+- **Predictive back gesture.** The manifest already had
+  `enableOnBackInvokedCallback="true"`; `navigation-compose` has driven
+  `NavHost`'s pop transitions off the live system back-gesture progress
+  (via compose-animation's `SeekableTransitionState`) since 2.8.0, so no
+  new API was needed — just better transitions to drive. `MainActivity.kt`'s
+  `popEnterTransition`/`popExitTransition` now scale the departing screen
+  down to 85% while it fades (an `ExpressiveMotion` spatial spring),
+  revealing the destination beneath — the Material 3 predictive-back
+  shape — instead of the previous plain crossfade. This plays out live
+  under a finger during an edge-swipe back gesture, and to completion on a
+  tap of the back button or app-bar arrow. Forward navigation keeps its
+  existing plain crossfade (deliberately not a slide — see the surrounding
+  comment about a white-flash bug that fix avoided).
+- **Custom animations, one per interaction that used to snap instantly:**
+  `PlaybackControls.kt`'s play/pause icon now morphs (scale+fade) between
+  states via `AnimatedContent` instead of an instant swap, and every
+  button in the transport (`restart`, both skip buttons, play/pause)
+  scales down ~12% while held, springing back on release. `ReaderScreen.kt`'s
+  focus-mode toggle (top-bar title/back-button/overflow-menu visibility,
+  the Fullscreen/FullscreenExit icon, and the footer's opacity) now fades
+  instead of popping in/out. `LibraryScreen.kt` rows use
+  `Modifier.animateItem()` for insert/remove/reorder, plus a new
+  swipe-to-dismiss gesture (`SwipeToDismissBox`, stable in material3 1.4.0)
+  that deletes with an "Undo" snackbar (`MainViewModel.restoreSession`,
+  new — re-`upsert`s the session at its original row id) rather than the
+  previous instant, unrecoverable tap-to-delete; the trailing trash button
+  still exists and now goes through the same undoable path. `SettingsScreen.kt`'s
+  accent-colour swatches grow and thicken their border on selection instead
+  of snapping. `ChapterDrawer.kt`'s expand/collapse chevron rotates 90°
+  instead of swapping icons, and its rows also use `animateItem()`.
+  `DocumentView.kt`'s search-hit paragraph highlight now cross-fades. The
+  actual RSVP word flashing in `WordDisplay.kt` was deliberately left
+  untouched — animating it would blur legibility at speed, which is the
+  one place motion actively hurts the core feature.
+- **RTL-correctness fix found in passing:** four `Icons.Default.ArrowBack`/
+  `Icons.Default.Article` usages (`ReaderScreen`, `SettingsScreen`,
+  `ChapterDrawer`, `DocumentView`) were the non-mirroring icon variant,
+  which doesn't flip in a right-to-left locale despite the manifest
+  already declaring `android:supportsRtl="true"`. Switched all four to
+  their `Icons.AutoMirrored.Filled.*` equivalents (surfaced as compiler
+  deprecation warnings before the fix, silent otherwise).
+
+Verification: `:engine:test` 71/71 green (unaffected — no engine-layer
+code touched), `:app:lintDebug` 0 errors, `:app:assembleDebug` clean at
+`versionCode 12` / `0.1.7`. **Not** verified: anything requiring a device
+or emulator — no predictive-back swipe, animation, or `SwipeToDismissBox`
+gesture in this list has been driven on a real screen. Neither committed
+nor pushed.
 
 **Stale-resume + GUI-thread-blocking fixes → shipped in `v0.1.6` (Sep
 2026, both apps; local/unpushed until this commit).** These two were
@@ -511,16 +597,34 @@ warning.
 The APK and RPM both build and are attached to the `v0.1.0` release. What
 remains is runtime verification on real hardware.
 
-### 1. Build & verify the Android app — ⚙️ BUILDS + LINTS clean (`v0.1.4`, Sep 2026); not yet run
+### 1. Build & verify the Android app — ⚙️ BUILDS + LINTS clean (`v0.1.7`, Sep 2026); not yet run
 
 ```
 cd android
 export JAVA_HOME=<a JDK 21>          # AGP 8.11 wants 17-21; JDK 21 used here
 export ANDROID_HOME=<sdk>            # needs platforms;android-36, build-tools;36.0.0
-./gradlew :app:assembleDebug        # -> app/build/outputs/apk/debug/app-debug.apk (versionCode 5 / 0.1.4)
+./gradlew :app:assembleDebug        # -> app/build/outputs/apk/debug/app-debug.apk (versionCode 12 / 0.1.7)
 ./gradlew :app:lintDebug           # 0 errors
-./gradlew :engine:test             # 65 green across 8 suites
+./gradlew :engine:test             # 71 green across 9 suites
 ```
+
+Material 3 Expressive + predictive back + animations pass (`v0.1.7`, see
+"Current status" — build/lint/unit-test only, **entirely
+runtime-unverified**, no device or emulator was available:
+- Edge-swipe back from the Reader (or Settings/Chapters/Normal view) scales
+  the departing screen down while it fades, tracking the finger live and
+  revealing the screen beneath, rather than an instant crossfade; a tap on
+  a back button/arrow plays the same transition to completion.
+- Play/pause in the Reader morphs its icon instead of swapping instantly;
+  every transport button (restart, both skips, play/pause) visibly presses
+  down and springs back. Focus mode's top-bar chrome and footer fade instead
+  of popping. The fullscreen icon rotates/fades between its two states.
+- A Library row can be swiped either direction to delete, showing a red
+  "Undo" background and snackbar; the trailing trash button does the same
+  thing. Library rows animate in/out/reorder. Chapters' expand/collapse
+  chevron rotates instead of swapping icons.
+- Settings' accent-colour swatches grow and thicken their border when
+  selected instead of snapping.
 
 Reader-UX port (`v0.1.4`, mirrors the KDE overhaul below — build + lint +
 unit tests only, no device here, so all of this is **runtime-unverified**;

@@ -232,6 +232,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { libraryRepository.delete(session) }
     }
 
+    /** Re-inserts a just-deleted [session] at its original id -- backs the Library
+     *  screen's swipe-to-delete "Undo" snackbar action. */
+    fun restoreSession(session: ReadingSession) {
+        viewModelScope.launch { libraryRepository.save(session) }
+    }
+
     fun play() {
         engine.play()
         publishState()

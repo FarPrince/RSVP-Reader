@@ -30,9 +30,13 @@ private val BlackOnBackground = Color(0xFFE0E0E0)
  * accent always wins over dynamic color); otherwise follows the device
  * wallpaper-derived dynamic color scheme.
  *
- * Uses the stable [MaterialTheme]. Material 3 Expressive
- * (`MaterialExpressiveTheme`) is still `internal` in the stable material3
- * (1.4.0) — switch this back once Expressive graduates out of alpha.
+ * Uses the stable [MaterialTheme]. Material 3 Expressive (`MaterialExpressiveTheme`,
+ * the public `MotionScheme` type) is still `internal` in stable material3 (1.4.0), and
+ * the 1.5.0-alpha line that exposes it needs a compose-ui/foundation version that in
+ * turn needs compileSdk 37 / AGP 9.1+ — switch to `MaterialExpressiveTheme` once a
+ * stable material3 release ships it against this project's toolchain. Until then,
+ * [io.github.farprince.rsvpreader.ui.theme.ExpressiveMotion] hand-applies the same
+ * Expressive spring constants to this app's own animations.
  */
 @Composable
 fun RsvpReaderTheme(

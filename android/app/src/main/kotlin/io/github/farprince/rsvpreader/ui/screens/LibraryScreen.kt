@@ -1,6 +1,8 @@
 package io.github.farprince.rsvpreader.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -11,6 +13,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.ContentPaste
@@ -25,25 +28,35 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.unit.dp
 import io.github.farprince.rsvpreader.engine.ReadingSession
 import io.github.farprince.rsvpreader.engine.RsvpSettings
 import io.github.farprince.rsvpreader.ui.MainViewModel
+import io.github.farprince.rsvpreader.ui.theme.ExpressiveMotion
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,6 +70,7 @@ fun LibraryScreen(
     val ui by viewModel.uiState.collectAsState()
     val clipboard = LocalClipboardManager.current
     var showPasteDialog by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     // Surfaces a failed share/URL ingest (e.g. a share-from-Chrome that couldn't be
     // fetched) -- nothing navigates away from the Library in that case, so this is
@@ -134,11 +148,24 @@ fun LibraryScreen(
                     LibraryRow(
                         session = session,
                         settings = settings,
+                        modifier = Modifier.animateItem(placementSpec = ExpressiveMotion.defaultSpatialSpec()),
                         onClick = {
                             viewModel.openSession(session)
                             onOpenReader()
                         },
-                        onDelete = { viewModel.deleteSession(session) },
+                        onDelete = {
+                            viewModel.deleteSession(session)
+                            scope.launch {
+                                val result = snackbarHostState.showSnackbar(
+                                    message = "Removed “${session.title}”",
+                                    actionLabel = "Undo",
+                                    duration = SnackbarDuration.Short,
+                                )
+                                if (result == SnackbarResult.ActionPerformed) {
+                                    viewModel.restoreSession(session)
+                                }
+                            }
+                        },
                     )
                 }
             }
@@ -176,26 +203,60 @@ fun LibraryScreen(
     }
 }
 
+/**
+ * Swipe either direction to delete (backed by [onDelete]'s own optimistic-delete + Undo
+ * snackbar); the trailing trash button does the same thing outright, for anyone who
+ * wouldn't otherwise discover the gesture.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LibraryRow(
     session: ReadingSession,
     settings: RsvpSettings,
     onClick: () -> Unit,
     onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    ElevatedCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(session.title, style = MaterialTheme.typography.titleMedium)
-                Text(progressLabel(session, settings), style = MaterialTheme.typography.bodySmall)
+    val dismissState = rememberSwipeToDismissBoxState()
+    SwipeToDismissBox(
+        state = dismissState,
+        modifier = modifier,
+        onDismiss = { onDelete() },
+        backgroundContent = {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.errorContainer)
+                    .padding(horizontal = 20.dp),
+                contentAlignment = if (dismissState.dismissDirection == SwipeToDismissBoxValue.StartToEnd) {
+                    Alignment.CenterStart
+                } else {
+                    Alignment.CenterEnd
+                },
+            ) {
+                Icon(
+                    Icons.Default.Delete,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                )
             }
-            IconButton(onClick = onDelete) {
-                Icon(Icons.Default.Delete, contentDescription = "Delete")
+        },
+    ) {
+        ElevatedCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(session.title, style = MaterialTheme.typography.titleMedium)
+                    Text(progressLabel(session, settings), style = MaterialTheme.typography.bodySmall)
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Default.Delete, contentDescription = "Delete")
+                }
             }
         }
     }

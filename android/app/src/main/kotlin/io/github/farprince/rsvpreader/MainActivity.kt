@@ -13,6 +13,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleOut
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -30,6 +31,7 @@ import io.github.farprince.rsvpreader.ui.screens.DocumentView
 import io.github.farprince.rsvpreader.ui.screens.LibraryScreen
 import io.github.farprince.rsvpreader.ui.screens.ReaderScreen
 import io.github.farprince.rsvpreader.ui.screens.SettingsScreen
+import io.github.farprince.rsvpreader.ui.theme.ExpressiveMotion
 import io.github.farprince.rsvpreader.ui.theme.RsvpReaderTheme
 
 private const val ROUTE_LIBRARY = "library"
@@ -67,17 +69,33 @@ class MainActivity : ComponentActivity() {
             }
 
             RsvpReaderTheme(appTheme = settings.theme, accentArgb = settings.accentArgb) {
-                // Plain crossfade, not the default slide -- a sliding transition leaves a
-                // gap at the leading/trailing edge for a frame that isn't covered by
-                // either screen, exposing the raw (light) window background underneath
-                // and reading as a flash of white, especially on a dark theme.
+                // Plain crossfade for forward navigation, not the default slide -- a sliding
+                // transition leaves a gap at the leading/trailing edge for a frame that isn't
+                // covered by either screen, exposing the raw (light) window background
+                // underneath and reading as a flash of white, especially on a dark theme.
+                //
+                // Going back (popEnter/popExitTransition) instead scales the departing screen
+                // down while it fades, revealing the destination beneath it -- the Material 3
+                // predictive-back shape. NavHost drives this transition off the live swipe
+                // progress during an edge-back gesture (not just after the tap/release), so a
+                // partial swipe already previews the destination before it's committed; a
+                // tap on a back button or the nav icon plays the same transition to completion
+                // outright. Both directions use ExpressiveMotion's spring constants (mirrored
+                // from material3's own internal Expressive motion tokens) rather than a linear
+                // tween, so the reveal settles instead of stopping abruptly.
                 NavHost(
                     navController = navController,
                     startDestination = ROUTE_LIBRARY,
                     enterTransition = { fadeIn(animationSpec = tween(180)) },
                     exitTransition = { fadeOut(animationSpec = tween(180)) },
-                    popEnterTransition = { fadeIn(animationSpec = tween(180)) },
-                    popExitTransition = { fadeOut(animationSpec = tween(180)) },
+                    popEnterTransition = { fadeIn(animationSpec = ExpressiveMotion.defaultEffectsSpec()) },
+                    popExitTransition = {
+                        fadeOut(animationSpec = ExpressiveMotion.defaultEffectsSpec()) +
+                            scaleOut(
+                                targetScale = 0.85f,
+                                animationSpec = ExpressiveMotion.defaultSpatialSpec(),
+                            )
+                    },
                 ) {
                     composable(ROUTE_LIBRARY) {
                         LibraryScreen(
