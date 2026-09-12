@@ -20,11 +20,11 @@ builds a debug APK (AGP 8.11.2, Kotlin 2.2.21, JDK 21); the user has now
 installed and run it on real hardware (see "KDE dead-input bug +
 slider/preview follow-ups" below). KDE is at `v0.1.6`; Android is at
 `v0.1.7` (see "Android Material 3 Expressive + predictive back +
-animations pass" below, local/unpushed).
+animations pass" below, pushed to `main` and released).
 
-**Android Material 3 Expressive + predictive back + animations pass
-(Sep 2026, Android only, local/unpushed) — build/lint/unit-test verified
-only, no device or emulator was available this session.** A UI-quality
+**Android Material 3 Expressive + predictive back + animations pass →
+shipped in `v0.1.7` (Sep 2026, Android only) — build/lint/unit-test
+verified only, no device or emulator was available this session.** A UI-quality
 pass across every screen, requested directly rather than surfaced by
 code review:
 
@@ -103,8 +103,9 @@ Verification: `:engine:test` 71/71 green (unaffected — no engine-layer
 code touched), `:app:lintDebug` 0 errors, `:app:assembleDebug` clean at
 `versionCode 12` / `0.1.7`. **Not** verified: anything requiring a device
 or emulator — no predictive-back swipe, animation, or `SwipeToDismissBox`
-gesture in this list has been driven on a real screen. Neither committed
-nor pushed.
+gesture in this list has been driven on a real screen. Pushed to `main`
+(`980659f`) and released as `v0.1.7` with the debug APK attached (Android
+only — KDE stays at `v0.1.6`, unchanged by this round).
 
 **Stale-resume + GUI-thread-blocking fixes → shipped in `v0.1.6` (Sep
 2026, both apps; local/unpushed until this commit).** These two were
@@ -739,7 +740,7 @@ Produces `rsvp-reader-0.1.0-1.x86_64.rpm`. `rpm -qip`/`-qlp`/`--requires`
 all check out. Still untested: `sudo dnf install ./rsvp-reader-*.rpm` on a
 clean machine.
 
-### 4. GitHub release — ✅ `v0.1.0`, `v0.1.3`, `v0.1.4`, `v0.1.5`, `v0.1.6` cut
+### 4. GitHub release — ✅ `v0.1.0`, `v0.1.3`, `v0.1.4`, `v0.1.5`, `v0.1.6`, `v0.1.7` cut
 
 `v0.1.0` has `rsvp-reader-0.1.0-1.x86_64.rpm` and `app-debug.apk` attached;
 `v0.1.3` — EPUB & DOCX support — `rsvp-reader-0.1.3-1.x86_64.rpm` + APK.
@@ -751,7 +752,11 @@ dead-input fix plus the WPM-slider/custom-field/position-preview follow-ups
 `0.1.5`) attached. `v0.1.6` — the stale chunk-index resume fix and the KDE
 GUI-thread-blocking article-extraction fix (see "Stale-resume +
 GUI-thread-blocking fixes" above) — has `rsvp-reader-0.1.6-1.x86_64.rpm`
-and `app-debug.apk` (`versionCode 11` / `0.1.6`) attached. Release notes
+and `app-debug.apk` (`versionCode 11` / `0.1.6`) attached. `v0.1.7` —
+Android's Material 3 Expressive/predictive-back/animations pass (see
+"Android Material 3 Expressive + predictive back + animations pass"
+above) — is Android-only: `app-debug.apk` (`versionCode 12` / `0.1.7`)
+attached, no RPM (KDE is unchanged, still at `v0.1.6`). Release notes
 flag the same runtime-unverified caveats as the "Build & verify the
 Android app" section above for anything not directly confirmed by the
 user. No CI/release-automation workflow in this repo (yet).
