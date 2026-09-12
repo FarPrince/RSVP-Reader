@@ -9,8 +9,15 @@ SettingsStore::SettingsStore(const QString &filePath, QObject *parent)
 RsvpSettings SettingsStore::load() const
 {
     RsvpSettings settings;
-    settings.wordsPerMinute = m_settings.value(QStringLiteral("wordsPerMinute"), settings.wordsPerMinute).toInt();
-    settings.chunkSize = m_settings.value(QStringLiteral("chunkSize"), settings.chunkSize).toInt();
+    // Clamp: an out-of-range or corrupt ini value (chunkSize <= 0, or
+    // wordsPerMinute <= 0) would otherwise reach RsvpTokenizer::tokenize()
+    // unchecked -- chunkSize <= 0 makes every chunk group empty (crash on
+    // group.last()) and wordsPerMinute <= 0 divides by zero in
+    // baseDelayMillisPerWord().
+    settings.wordsPerMinute = qBound(
+        60, m_settings.value(QStringLiteral("wordsPerMinute"), settings.wordsPerMinute).toInt(), 1500);
+    settings.chunkSize = qBound(
+        1, m_settings.value(QStringLiteral("chunkSize"), settings.chunkSize).toInt(), 6);
     settings.sentenceEndPauseMultiplier =
         m_settings.value(QStringLiteral("sentenceEndPauseMultiplier"), settings.sentenceEndPauseMultiplier).toDouble();
     settings.commaPauseMultiplier =

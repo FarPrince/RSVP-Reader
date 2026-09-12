@@ -12,7 +12,7 @@ class LibraryRepository(private val dao: ReadingSessionDao) {
 
     suspend fun save(session: ReadingSession): Long = dao.upsert(session.toEntity())
 
-    suspend fun updateProgress(id: Long, chunkIndex: Int) = dao.updateProgress(id, chunkIndex)
+    suspend fun updateProgress(id: Long, chunkIndex: Int, charOffset: Int) = dao.updateProgress(id, chunkIndex, charOffset)
 
     suspend fun delete(session: ReadingSession) = dao.delete(session.toEntity())
 }

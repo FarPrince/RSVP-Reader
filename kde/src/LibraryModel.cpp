@@ -60,6 +60,14 @@ void LibraryModel::ensureSchema()
         query.exec(QStringLiteral(
             "ALTER TABLE reading_sessions ADD COLUMN firstChapterStartWord INTEGER DEFAULT 0"));
     }
+    // -1 (not 0) so a resume can tell "no char offset saved yet" (a row from
+    // before this column existed, or a session never paused) apart from "the
+    // saved position is the very start of the text" -- SQLite backfills every
+    // existing row with this DEFAULT immediately, it's not future-inserts-only.
+    if (!columns.contains(QStringLiteral("lastCharOffset"))) {
+        query.exec(QStringLiteral(
+            "ALTER TABLE reading_sessions ADD COLUMN lastCharOffset INTEGER DEFAULT -1"));
+    }
 }
 
 void LibraryModel::reload()
@@ -69,7 +77,7 @@ void LibraryModel::reload()
     QSqlQuery query(m_db);
     query.exec(QStringLiteral(
         "SELECT id, title, sourceUrl, text, createdAtEpochMillis, lastChunkIndex, "
-        "chaptersJson, firstChapterStartWord "
+        "chaptersJson, firstChapterStartWord, lastCharOffset "
         "FROM reading_sessions ORDER BY createdAtEpochMillis DESC"));
     while (query.next()) {
         ReadingSession session;
@@ -81,6 +89,11 @@ void LibraryModel::reload()
         session.lastChunkIndex = query.value(5).toInt();
         session.chaptersJson = query.value(6).toString();
         session.firstChapterStartWord = query.value(7).toInt();
+        // NULL (a row from before this column existed, read back before
+        // ensureSchema()'s backfill default applies to it) maps to 0 via
+        // QVariant::toInt(), not -1 -- guard explicitly so it still reads as
+        // "no char offset saved" rather than "start of text".
+        session.lastCharOffset = query.value(8).isNull() ? -1 : query.value(8).toInt();
         m_sessions.append(session);
     }
     endResetModel();
@@ -117,6 +130,8 @@ QVariant LibraryModel::data(const QModelIndex &index, int role) const
         return session.chaptersJson;
     case FirstChapterStartWordRole:
         return session.firstChapterStartWord;
+    case LastCharOffsetRole:
+        return session.lastCharOffset;
     default:
         return {};
     }
@@ -133,6 +148,7 @@ QHash<int, QByteArray> LibraryModel::roleNames() const
         {LastChunkIndexRole, "lastChunkIndex"},
         {ChaptersRole, "chaptersJson"},
         {FirstChapterStartWordRole, "firstChapterStartWord"},
+        {LastCharOffsetRole, "lastCharOffset"},
     };
 }
 
@@ -142,8 +158,9 @@ qint64 LibraryModel::addSession(const QString &title, const QString &text, const
     QSqlQuery query(m_db);
     query.prepare(QStringLiteral(
         "INSERT INTO reading_sessions "
-        "(title, sourceUrl, text, createdAtEpochMillis, lastChunkIndex, chaptersJson, firstChapterStartWord) "
-        "VALUES (?, ?, ?, ?, 0, ?, ?)"));
+        "(title, sourceUrl, text, createdAtEpochMillis, lastChunkIndex, chaptersJson, firstChapterStartWord, "
+        "lastCharOffset) "
+        "VALUES (?, ?, ?, ?, 0, ?, ?, -1)"));
     query.addBindValue(title);
     query.addBindValue(sourceUrl);
     query.addBindValue(text);
@@ -159,16 +176,26 @@ qint64 LibraryModel::addSession(const QString &title, const QString &text, const
     return newId;
 }
 
-void LibraryModel::updateProgress(qint64 id, int chunkIndex)
+void LibraryModel::updateProgress(qint64 id, int chunkIndex, int charOffset)
 {
     QSqlQuery query(m_db);
-    query.prepare(QStringLiteral("UPDATE reading_sessions SET lastChunkIndex = ? WHERE id = ?"));
+    query.prepare(QStringLiteral(
+        "UPDATE reading_sessions SET lastChunkIndex = ?, lastCharOffset = ? WHERE id = ?"));
     query.addBindValue(chunkIndex);
+    query.addBindValue(charOffset);
     query.addBindValue(id);
     query.exec();
-    for (auto &session : m_sessions) {
-        if (session.id == id) {
-            session.lastChunkIndex = chunkIndex;
+    for (int i = 0; i < m_sessions.size(); ++i) {
+        if (m_sessions.at(i).id == id) {
+            m_sessions[i].lastChunkIndex = chunkIndex;
+            m_sessions[i].lastCharOffset = charOffset;
+            // Without this, a ListView bound to this model (LibraryPage's is a
+            // persistent instance, never recreated on navigation) keeps
+            // showing the row's stale progress/percent until the model is
+            // fully reloaded (e.g. relaunch) -- QAbstractListModel doesn't
+            // poll data(), it only re-queries a row after dataChanged().
+            const QModelIndex idx = index(i);
+            emit dataChanged(idx, idx, {LastChunkIndexRole, LastCharOffsetRole});
             break;
         }
     }
@@ -202,6 +229,7 @@ QVariantMap LibraryModel::sessionById(qint64 id) const
                 {QStringLiteral("lastChunkIndex"), session.lastChunkIndex},
                 {QStringLiteral("chaptersJson"), session.chaptersJson},
                 {QStringLiteral("firstChapterStartWord"), session.firstChapterStartWord},
+                {QStringLiteral("lastCharOffset"), session.lastCharOffset},
             };
         }
     }

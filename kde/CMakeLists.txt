@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(rsvpreader VERSION 0.1.5 LANGUAGES CXX C)
+project(rsvpreader VERSION 0.1.6 LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -15,7 +15,7 @@ include(GNUInstallDirs)
 option(BUILD_QML_UI "Build the Kirigami/QML desktop UI (requires KDE Frameworks 6)" ON)
 option(BUILD_TESTING_RSVP "Build the QtTest unit test suite for the core library" ON)
 
-find_package(Qt6 6.4 REQUIRED COMPONENTS Core Network Sql DBus)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Core Concurrent Network Sql DBus)
 
 # ---------------------------------------------------------------------------
 # rsvpcore: RSVP engine, settings, library persistence, article extraction.
@@ -54,7 +54,7 @@ add_library(rsvpcore STATIC
     src/third_party/miniz.c
 )
 target_include_directories(rsvpcore PUBLIC src)
-target_link_libraries(rsvpcore PUBLIC Qt6::Core Qt6::Network Qt6::Sql Qt6::DBus)
+target_link_libraries(rsvpcore PUBLIC Qt6::Core Qt6::Concurrent Qt6::Network Qt6::Sql Qt6::DBus)
 
 # Vendored third-party C: don't hold it to this project's warning flags.
 set_source_files_properties(src/third_party/miniz.c PROPERTIES COMPILE_OPTIONS "-w")
@@ -207,6 +207,7 @@ if(BUILD_TESTING_RSVP)
         RsvpSeekTest
         RsvpSkipTest
         ArticleExtractorTest
+        ArticleFetcherTest
         DocumentExtractorTest
         ChapterModelTest
         LibraryModelTest

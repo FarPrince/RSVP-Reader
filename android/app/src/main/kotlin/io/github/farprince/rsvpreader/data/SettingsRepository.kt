@@ -38,25 +38,33 @@ class SettingsRepository(private val context: Context) {
     }
 
     val settingsFlow: Flow<RsvpSettings> = context.settingsDataStore.data.map { prefs ->
-        RsvpSettings(
-            wordsPerMinute = prefs[Keys.WPM] ?: 300,
-            chunkSize = prefs[Keys.CHUNK_SIZE] ?: 1,
-            sentenceEndPauseMultiplier = prefs[Keys.SENTENCE_PAUSE] ?: 2.5,
-            commaPauseMultiplier = prefs[Keys.COMMA_PAUSE] ?: 1.5,
-            paragraphPauseMultiplier = prefs[Keys.PARAGRAPH_PAUSE] ?: 3.0,
-            longWordThreshold = prefs[Keys.LONG_WORD_THRESHOLD] ?: 7,
-            longWordExtraMillisPerChar = prefs[Keys.LONG_WORD_EXTRA_MS] ?: 15.0,
-            theme = prefs[Keys.THEME]?.let { runCatching { AppTheme.valueOf(it) }.getOrNull() } ?: AppTheme.SYSTEM,
-            fontFamily = prefs[Keys.FONT_FAMILY]?.let { runCatching { ReaderFontFamily.valueOf(it) }.getOrNull() }
-                ?: ReaderFontFamily.SANS_SERIF,
-            fontSizeSp = prefs[Keys.FONT_SIZE] ?: 42,
-            highlightOrp = prefs[Keys.HIGHLIGHT_ORP] ?: true,
-            anchorFirstLetter = prefs[Keys.ANCHOR_FIRST_LETTER] ?: false,
-            pivotFraction = prefs[Keys.PIVOT_FRACTION] ?: 0.35,
-            readerOffsetFraction = prefs[Keys.READER_OFFSET_FRACTION] ?: 0.0,
-            accentArgb = prefs[Keys.ACCENT_ARGB] ?: 0L,
-            readerTypeface = prefs[Keys.READER_TYPEFACE] ?: "",
-        )
+        // RsvpSettings' constructor throws on an out-of-range field (a stale
+        // value from a version with wider bounds, or external tampering with
+        // the DataStore file); since this flow feeds a `stateIn(..., Eagerly,
+        // ...)` with no collector-side catch, an uncaught throw here would
+        // crash the app on every launch instead of just falling back to
+        // defaults for the one bad field.
+        runCatching {
+            RsvpSettings(
+                wordsPerMinute = prefs[Keys.WPM] ?: 300,
+                chunkSize = prefs[Keys.CHUNK_SIZE] ?: 1,
+                sentenceEndPauseMultiplier = prefs[Keys.SENTENCE_PAUSE] ?: 2.5,
+                commaPauseMultiplier = prefs[Keys.COMMA_PAUSE] ?: 1.5,
+                paragraphPauseMultiplier = prefs[Keys.PARAGRAPH_PAUSE] ?: 3.0,
+                longWordThreshold = prefs[Keys.LONG_WORD_THRESHOLD] ?: 7,
+                longWordExtraMillisPerChar = prefs[Keys.LONG_WORD_EXTRA_MS] ?: 15.0,
+                theme = prefs[Keys.THEME]?.let { runCatching { AppTheme.valueOf(it) }.getOrNull() } ?: AppTheme.SYSTEM,
+                fontFamily = prefs[Keys.FONT_FAMILY]?.let { runCatching { ReaderFontFamily.valueOf(it) }.getOrNull() }
+                    ?: ReaderFontFamily.SANS_SERIF,
+                fontSizeSp = prefs[Keys.FONT_SIZE] ?: 42,
+                highlightOrp = prefs[Keys.HIGHLIGHT_ORP] ?: true,
+                anchorFirstLetter = prefs[Keys.ANCHOR_FIRST_LETTER] ?: false,
+                pivotFraction = prefs[Keys.PIVOT_FRACTION] ?: 0.35,
+                readerOffsetFraction = prefs[Keys.READER_OFFSET_FRACTION] ?: 0.0,
+                accentArgb = prefs[Keys.ACCENT_ARGB] ?: 0L,
+                readerTypeface = prefs[Keys.READER_TYPEFACE] ?: "",
+            )
+        }.getOrDefault(RsvpSettings())
     }
 
     suspend fun save(settings: RsvpSettings) {

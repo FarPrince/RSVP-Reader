@@ -395,6 +395,7 @@ int RsvpEngine::currentChapter() const
 
 void RsvpEngine::setWordsPerMinute(int value)
 {
+    value = std::clamp(value, 60, 1500);
     if (m_settings.wordsPerMinute == value) {
         return;
     }
@@ -405,6 +406,10 @@ void RsvpEngine::setWordsPerMinute(int value)
 
 void RsvpEngine::setChunkSize(int value)
 {
+    // chunkSize <= 0 makes every tokenizer chunk group empty (RsvpTokenizer
+    // crashes on group.last()) and never advances i, so this floor is load-
+    // bearing, not just UI hardening.
+    value = std::clamp(value, 1, 6);
     if (m_settings.chunkSize == value) {
         return;
     }
@@ -456,6 +461,8 @@ void RsvpEngine::setLongWordThreshold(int value)
 void RsvpEngine::setSettings(const RsvpSettings &settings)
 {
     m_settings = settings;
+    m_settings.wordsPerMinute = std::clamp(m_settings.wordsPerMinute, 60, 1500);
+    m_settings.chunkSize = std::clamp(m_settings.chunkSize, 1, 6);
     retokenize(true);
     emit settingsChanged();
 }

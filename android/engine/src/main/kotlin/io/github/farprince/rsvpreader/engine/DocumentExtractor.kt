@@ -401,7 +401,13 @@ internal fun htmlToPlainText(html: String, anchorWordOffsets: MutableMap<String,
         override fun head(node: Node, depth: Int) {
             when (node) {
                 is TextNode -> {
-                    val text = node.text()
+                    // jsoup decodes &nbsp; to a literal U+00A0, which neither
+                    // Java's Character.isWhitespace() (used by countWords
+                    // below) nor RsvpTokenizer's "\\s+" split treats as a
+                    // separator -- left alone, "foo&nbsp;bar" tokenizes as one
+                    // word instead of two, unlike the KDE app (HtmlText.cpp
+                    // explicitly rewrites &nbsp; to a plain space).
+                    val text = node.text().replace('\u00A0', ' ')
                     if (anchorWordOffsets != null) countWords(text)
                     sb.append(text)
                 }

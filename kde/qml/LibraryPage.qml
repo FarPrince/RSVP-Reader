@@ -92,7 +92,7 @@ Kirigami.ScrollablePage {
                 if (libraryRow.model.lastChunkIndex > 0) {
                     // Resume where we left off -- ignore the front-matter skip.
                     rsvpEngine.loadDocument(libraryRow.model.text, chapters, 0);
-                    rsvpEngine.seekTo(libraryRow.model.lastChunkIndex);
+                    applicationWindow().seekToSavedPosition(libraryRow.model.lastCharOffset, libraryRow.model.lastChunkIndex);
                 } else {
                     rsvpEngine.loadDocument(libraryRow.model.text, chapters,
                                             libraryRow.model.firstChapterStartWord);

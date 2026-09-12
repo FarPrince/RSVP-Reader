@@ -48,7 +48,7 @@ Kirigami.ApplicationWindow {
                 let ch = []
                 try { ch = JSON.parse(s.chaptersJson || "[]") } catch (e) { ch = [] }
                 rsvpEngine.loadDocument(s.text, ch, 0)
-                rsvpEngine.seekTo(s.lastChunkIndex)
+                root.seekToSavedPosition(s.lastCharOffset, s.lastChunkIndex)
             }
         }
     }
@@ -175,7 +175,19 @@ Kirigami.ApplicationWindow {
 
     function saveProgress() {
         if (root.currentSessionId > 0)
-            libraryModel.updateProgress(root.currentSessionId, rsvpEngine.currentIndex)
+            libraryModel.updateProgress(root.currentSessionId, rsvpEngine.currentIndex, rsvpEngine.currentCharOffset)
+    }
+
+    // charOffset is chunk-size-independent (unlike a raw chunk index), so a
+    // resume lands in the right place even if "word(s) per flash" changed
+    // since the position was saved. -1 = a row saved before this existed --
+    // fall back to the old (chunk-size-dependent) behaviour for it.
+    function seekToSavedPosition(charOffset, chunkIndex) {
+        if (charOffset >= 0) {
+            rsvpEngine.seekToCharOffset(charOffset)
+        } else {
+            rsvpEngine.seekTo(chunkIndex)
+        }
     }
 
     // Hand any raw input -- a URL, a file path/URL, or a block of text -- to the

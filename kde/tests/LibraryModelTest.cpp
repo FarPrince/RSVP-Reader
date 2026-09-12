@@ -1,5 +1,6 @@
 #include <QTest>
 
+#include <QSignalSpy>
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QTemporaryDir>
@@ -31,10 +32,33 @@ private slots:
     {
         LibraryModel model(QStringLiteral(":memory:"), QStringLiteral("test-update-progress"));
         const qint64 id = model.addSession(QStringLiteral("Title"), QStringLiteral("some words here"));
-        model.updateProgress(id, 2);
+        model.updateProgress(id, 2, 11);
 
         const QModelIndex index = model.index(0, 0);
         QCOMPARE(model.data(index, LibraryModel::LastChunkIndexRole).toInt(), 2);
+        QCOMPARE(model.data(index, LibraryModel::LastCharOffsetRole).toInt(), 11);
+    }
+
+    void addSessionDefaultsLastCharOffsetToUnsaved()
+    {
+        LibraryModel model(QStringLiteral(":memory:"), QStringLiteral("test-default-char-offset"));
+        model.addSession(QStringLiteral("Title"), QStringLiteral("some words here"));
+
+        const QModelIndex index = model.index(0, 0);
+        QCOMPARE(model.data(index, LibraryModel::LastCharOffsetRole).toInt(), -1);
+    }
+
+    void updateProgressEmitsDataChangedForBothRoles()
+    {
+        LibraryModel model(QStringLiteral(":memory:"), QStringLiteral("test-update-progress-signal"));
+        const qint64 id = model.addSession(QStringLiteral("Title"), QStringLiteral("some words here"));
+
+        QSignalSpy spy(&model, &LibraryModel::dataChanged);
+        model.updateProgress(id, 2, 11);
+        QCOMPARE(spy.count(), 1);
+        const QVector<int> roles = spy.at(0).at(2).value<QVector<int>>();
+        QVERIFY(roles.contains(LibraryModel::LastChunkIndexRole));
+        QVERIFY(roles.contains(LibraryModel::LastCharOffsetRole));
     }
 
     void sessionByIdReturnsRowContent()
@@ -42,13 +66,14 @@ private slots:
         LibraryModel model(QStringLiteral(":memory:"), QStringLiteral("test-session-by-id"));
         const qint64 id = model.addSession(QStringLiteral("Doc"), QStringLiteral("one two three"),
                                            QStringLiteral("https://x.test"));
-        model.updateProgress(id, 1);
+        model.updateProgress(id, 1, 4);
 
         const QVariantMap row = model.sessionById(id);
         QCOMPARE(row.value(QStringLiteral("title")).toString(), QStringLiteral("Doc"));
         QCOMPARE(row.value(QStringLiteral("text")).toString(), QStringLiteral("one two three"));
         QCOMPARE(row.value(QStringLiteral("sourceUrl")).toString(), QStringLiteral("https://x.test"));
         QCOMPARE(row.value(QStringLiteral("lastChunkIndex")).toInt(), 1);
+        QCOMPARE(row.value(QStringLiteral("lastCharOffset")).toInt(), 4);
     }
 
     void sessionByIdIsEmptyForUnknownId()
@@ -106,6 +131,11 @@ private slots:
         QCOMPARE(model.data(index, LibraryModel::LastChunkIndexRole).toInt(), 3);
         QCOMPARE(model.data(index, LibraryModel::ChaptersRole).toString(), QString());
         QCOMPARE(model.data(index, LibraryModel::FirstChapterStartWordRole).toInt(), 0);
+        // A row saved before lastCharOffset existed must read back as -1 (not
+        // 0, which would misread as "resume at the very start of the text")
+        // so LibraryPage.qml's fallback to the legacy chunk-index resume path
+        // actually engages for it.
+        QCOMPARE(model.data(index, LibraryModel::LastCharOffsetRole).toInt(), -1);
 
         const qint64 id = model.addSession(QStringLiteral("New"), QStringLiteral("fresh text"),
                                            QString(), QStringLiteral("[]"), 7);

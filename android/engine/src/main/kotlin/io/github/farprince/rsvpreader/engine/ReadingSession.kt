@@ -15,6 +15,11 @@ data class ReadingSession(
     val chaptersJson: String = "",
     /** Global word index where real reading starts (skips EPUB front matter). */
     val firstChapterStartWord: Int = 0,
+    /** RsvpEngine.currentCharOffset at the last save -- chunk-size-independent,
+     *  unlike lastChunkIndex, so changing "word(s) per flash" between sessions
+     *  can't land a resume on the wrong chunk. -1 = not yet saved with a char
+     *  offset (a row from before this field existed). */
+    val lastCharOffset: Int = -1,
 ) {
     val wordCount: Int
         get() = text.trim().let { if (it.isEmpty()) 0 else it.split(Regex("\\s+")).size }

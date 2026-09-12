@@ -209,7 +209,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         engine.updateChunks(chunks, preservePosition = false)
         engine.setDocument(session.text, chaptersFromJson(session.chaptersJson))
         if (session.lastChunkIndex > 0) {
-            engine.seekTo(session.lastChunkIndex)
+            // charOffset is chunk-size-independent (unlike lastChunkIndex), so
+            // resuming lands in the right place even if "word(s) per flash"
+            // changed since this session was last saved. -1 = a row saved
+            // before this existed -- fall back to the old, chunk-size-
+            // dependent behaviour for it.
+            if (session.lastCharOffset >= 0) {
+                engine.seekToCharOffset(session.lastCharOffset)
+            } else {
+                engine.seekTo(session.lastChunkIndex)
+            }
         } else {
             engine.seekToWord(session.firstChapterStartWord)
         }
@@ -353,7 +362,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val index = engine.currentIndex
         if (index == lastPersistedIndex) return
         lastPersistedIndex = index
-        viewModelScope.launch { libraryRepository.updateProgress(session.id, index) }
+        val charOffset = engine.currentCharOffset
+        viewModelScope.launch { libraryRepository.updateProgress(session.id, index, charOffset) }
     }
 
     private fun publishState() {

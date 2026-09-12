@@ -25,6 +25,7 @@ public:
         LastChunkIndexRole,
         ChaptersRole,             // raw JSON array string; QML JSON.parse()s it
         FirstChapterStartWordRole,
+        LastCharOffsetRole,       // -1 = not yet saved with a char offset (pre-migration row)
     };
     Q_ENUM(Roles)
 
@@ -43,7 +44,10 @@ public:
                                   const QString &sourceUrl = QString(),
                                   const QString &chaptersJson = QString(),
                                   int firstChapterStartWord = 0);
-    Q_INVOKABLE void updateProgress(qint64 id, int chunkIndex);
+    /** `charOffset` is the chunk-size-independent position (RsvpEngine::
+     *  currentCharOffset) to resume via seekToCharOffset(); `chunkIndex` is
+     *  kept only as a legacy fallback for rows saved before this existed. */
+    Q_INVOKABLE void updateProgress(qint64 id, int chunkIndex, int charOffset);
     Q_INVOKABLE void removeAt(int row);
     /** {id, title, sourceUrl, text, lastChunkIndex, chaptersJson,
      *  firstChapterStartWord} for `id`, or an empty map if there is no such

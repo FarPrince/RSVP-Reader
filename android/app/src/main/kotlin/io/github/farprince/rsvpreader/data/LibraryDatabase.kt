@@ -26,6 +26,7 @@ data class ReadingSessionEntity(
     val lastChunkIndex: Int,
     val chaptersJson: String = "",
     val firstChapterStartWord: Int = 0,
+    val lastCharOffset: Int = -1,
 )
 
 fun ReadingSessionEntity.toDomain() = ReadingSession(
@@ -37,6 +38,7 @@ fun ReadingSessionEntity.toDomain() = ReadingSession(
     lastChunkIndex = lastChunkIndex,
     chaptersJson = chaptersJson,
     firstChapterStartWord = firstChapterStartWord,
+    lastCharOffset = lastCharOffset,
 )
 
 fun ReadingSession.toEntity() = ReadingSessionEntity(
@@ -48,6 +50,7 @@ fun ReadingSession.toEntity() = ReadingSessionEntity(
     lastChunkIndex = lastChunkIndex,
     chaptersJson = chaptersJson,
     firstChapterStartWord = firstChapterStartWord,
+    lastCharOffset = lastCharOffset,
 )
 
 @Dao
@@ -61,8 +64,8 @@ interface ReadingSessionDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(session: ReadingSessionEntity): Long
 
-    @Query("UPDATE reading_sessions SET lastChunkIndex = :chunkIndex WHERE id = :id")
-    suspend fun updateProgress(id: Long, chunkIndex: Int)
+    @Query("UPDATE reading_sessions SET lastChunkIndex = :chunkIndex, lastCharOffset = :charOffset WHERE id = :id")
+    suspend fun updateProgress(id: Long, chunkIndex: Int, charOffset: Int)
 
     @Delete
     suspend fun delete(session: ReadingSessionEntity)
@@ -76,7 +79,17 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
     }
 }
 
-@Database(entities = [ReadingSessionEntity::class], version = 2, exportSchema = false)
+/** Adds the chunk-size-independent resume position (v0.1.5). Existing rows get
+ *  -1 -- "no char offset saved", so a resume falls back to the old
+ *  lastChunkIndex-based seek for them instead of misreading -1 as a real
+ *  offset. */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE reading_sessions ADD COLUMN lastCharOffset INTEGER NOT NULL DEFAULT -1")
+    }
+}
+
+@Database(entities = [ReadingSessionEntity::class], version = 3, exportSchema = false)
 abstract class LibraryDatabase : RoomDatabase() {
     abstract fun readingSessionDao(): ReadingSessionDao
 
@@ -90,7 +103,7 @@ abstract class LibraryDatabase : RoomDatabase() {
                     context.applicationContext,
                     LibraryDatabase::class.java,
                     "rsvp-library.db",
-                ).addMigrations(MIGRATION_1_2).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
             }
     }
 }

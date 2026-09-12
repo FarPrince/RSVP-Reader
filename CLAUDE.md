@@ -18,7 +18,54 @@ on a Fedora KDE machine (Qt 6.11, KF6 Kirigami 6.29); the user has run it
 under a real Plasma session and confirmed it working. The Android app
 builds a debug APK (AGP 8.11.2, Kotlin 2.2.21, JDK 21); the user has now
 installed and run it on real hardware (see "KDE dead-input bug +
-slider/preview follow-ups" below). Both apps are at `v0.1.5`.
+slider/preview follow-ups" below). Both apps are at `v0.1.6`.
+
+**Stale-resume + GUI-thread-blocking fixes → shipped in `v0.1.6` (Sep
+2026, both apps; local/unpushed until this commit).** These two were
+deliberately skipped in the `v0.1.5` code-review `--fix` pass as
+higher-risk than the rest of that round, then implemented on request:
+
+- **Resume position went stale after a mid-book chunk-size change (both
+  apps).** `lastChunkIndex` indexes into the tokenized chunk array, whose
+  length depends on `chunkSize` — change chunk size, then resume, and the
+  index lands on the wrong words. Both engines already had a
+  chunk-size-independent position (`RsvpEngine.currentCharOffset`, a raw
+  character offset into the source text) and its inverse
+  (`seekToCharOffset`), already unit-tested (`RsvpSeekTest`) but never
+  persisted. Added a `lastCharOffset` column/field/role end-to-end in both
+  apps (KDE: guarded `ALTER TABLE` on `reading_sessions`, same pattern as
+  the existing `chaptersJson` migration; Android: Room `MIGRATION_2_3`,
+  version 2 → 3), with a `-1` sentinel so rows saved before this existed
+  fall back to the old `lastChunkIndex` behaviour. Resume (KDE's
+  `Main.qml`/`LibraryPage.qml`, Android's `MainViewModel.openSession`)
+  prefers `seekToCharOffset` whenever a row has one. KDE: new/extended
+  `LibraryModelTest` cases cover the migration backfill and the new role's
+  signal emission. Android: relies on the pre-existing `RsvpSeekTest`
+  round-trip coverage; no Room-migration-at-runtime test,
+  consistent with `MIGRATION_1_2` never having one either (no
+  `androidTest` infra in this project).
+- **KDE only: `go-readability`/heuristic extraction blocked the GUI thread
+  while fetching a web article.** `ArticleFetcher::fetch()` called
+  `ExternalReadability::run()` (a blocking `QProcess`, up to two sequential
+  10 s timeouts) directly inside the network-reply-finished lambda, on the
+  GUI thread. Fixed by moving that work into a `QtConcurrent::run` worker
+  with a `QFutureWatcher` (constructed on and parented to the GUI-thread
+  `ArticleFetcher`) marshaling `succeeded`/`failed` back automatically —
+  added `Qt6::Concurrent` to `CMakeLists.txt`. Neither
+  `ExternalReadability::run` nor `ArticleExtractor::extract` touches any
+  GUI/QML state, so both are safe off-thread. Backed by a brand-new
+  `kde/tests/ArticleFetcherTest.cpp` (there wasn't one before) exercising
+  the whole path over offline `file://` URLs, proving the thread hop
+  actually delivers signals rather than just compiling.
+
+Verification: KDE `ctest` 12/12 green (up from 11 — new
+`ArticleFetcherTest`), full `cmake --build` clean, RPM repackaged
+(`rsvp-reader-0.1.6-1.x86_64.rpm`). Android `:engine:test` 71/71 green
+(unaffected — no engine-level test needed for a Room-only migration),
+`:app:assembleDebug`/`lintDebug` clean (0 errors), fresh APK at
+`versionCode 11` / `0.1.6`. **Not** re-verified on real hardware/Plasma —
+this round shipped from code review + unit tests + rebuilds only, same
+caveat as every prior round's un-click-tested paths.
 
 **KDE reader-UX overhaul → shipped in `v0.1.4` (Sep 2026), KDE only,
 Android unchanged.** A four-batch overhaul bringing the KDE reader to
@@ -588,7 +635,7 @@ Produces `rsvp-reader-0.1.0-1.x86_64.rpm`. `rpm -qip`/`-qlp`/`--requires`
 all check out. Still untested: `sudo dnf install ./rsvp-reader-*.rpm` on a
 clean machine.
 
-### 4. GitHub release — ✅ `v0.1.0`, `v0.1.3`, `v0.1.4`, `v0.1.5` cut
+### 4. GitHub release — ✅ `v0.1.0`, `v0.1.3`, `v0.1.4`, `v0.1.5`, `v0.1.6` cut
 
 `v0.1.0` has `rsvp-reader-0.1.0-1.x86_64.rpm` and `app-debug.apk` attached;
 `v0.1.3` — EPUB & DOCX support — `rsvp-reader-0.1.3-1.x86_64.rpm` + APK.
@@ -597,10 +644,13 @@ Android counterpart landed in `v0.1.5` instead. `v0.1.5` — the KDE
 dead-input fix plus the WPM-slider/custom-field/position-preview follow-ups
 (see "KDE dead-input bug + slider/preview follow-ups" above) — has both
 `rsvp-reader-0.1.5-1.x86_64.rpm` and `app-debug.apk` (`versionCode 10` /
-`0.1.5`) attached. Release notes flag the same runtime-unverified caveats as
-the "Build & verify the Android app" section above for anything not
-directly confirmed by the user. No CI/release-automation workflow in this
-repo (yet).
+`0.1.5`) attached. `v0.1.6` — the stale chunk-index resume fix and the KDE
+GUI-thread-blocking article-extraction fix (see "Stale-resume +
+GUI-thread-blocking fixes" above) — has `rsvp-reader-0.1.6-1.x86_64.rpm`
+and `app-debug.apk` (`versionCode 11` / `0.1.6`) attached. Release notes
+flag the same runtime-unverified caveats as the "Build & verify the
+Android app" section above for anything not directly confirmed by the
+user. No CI/release-automation workflow in this repo (yet).
 
 ## Notes for whoever does this
 
