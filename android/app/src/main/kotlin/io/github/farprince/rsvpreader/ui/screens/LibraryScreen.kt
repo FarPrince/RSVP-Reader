@@ -52,10 +52,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.unit.dp
 import io.github.farprince.rsvpreader.engine.ReadingSession
-import io.github.farprince.rsvpreader.engine.RsvpSettings
+import io.github.farprince.rsvpreader.engine.ResumeEstimate
 import io.github.farprince.rsvpreader.ui.MainViewModel
 import io.github.farprince.rsvpreader.ui.theme.ExpressiveMotion
-import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -66,7 +65,7 @@ fun LibraryScreen(
     onOpenSettings: () -> Unit,
 ) {
     val sessions by viewModel.library.collectAsState()
-    val settings by viewModel.settings.collectAsState()
+    val estimates by viewModel.libraryEstimates.collectAsState()
     val ui by viewModel.uiState.collectAsState()
     val clipboard = LocalClipboardManager.current
     var showPasteDialog by remember { mutableStateOf(false) }
@@ -147,7 +146,7 @@ fun LibraryScreen(
                 items(sessions, key = { it.id }) { session ->
                     LibraryRow(
                         session = session,
-                        settings = settings,
+                        estimate = estimates[session.id],
                         modifier = Modifier.animateItem(placementSpec = ExpressiveMotion.defaultSpatialSpec()),
                         onClick = {
                             viewModel.openSession(session)
@@ -212,7 +211,7 @@ fun LibraryScreen(
 @Composable
 private fun LibraryRow(
     session: ReadingSession,
-    settings: RsvpSettings,
+    estimate: ResumeEstimate?,
     onClick: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
@@ -252,7 +251,7 @@ private fun LibraryRow(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(session.title, style = MaterialTheme.typography.titleMedium)
-                    Text(progressLabel(session, settings), style = MaterialTheme.typography.bodySmall)
+                    Text(progressLabel(estimate), style = MaterialTheme.typography.bodySmall)
                 }
                 IconButton(onClick = onDelete) {
                     Icon(Icons.Default.Delete, contentDescription = "Delete")
@@ -263,19 +262,10 @@ private fun LibraryRow(
 }
 
 /**
- * "h:mm:ss (P%)" -- time left to finish the book at the current WPM, and the
- * percentage of it still unread. Words already read is approximated as
- * `lastChunkIndex * chunkSize` (chunks are ~chunkSize words each, bar a
- * shorter remainder at paragraph ends) rather than re-tokenizing the whole
- * document just to render a library row.
+ * "h:mm:ss (P%)" -- time left to finish the book and the percentage of it
+ * still unread, exactly as the reader's footer will show it on reopening
+ * ([estimate] comes from [MainViewModel.libraryEstimates]). Blank until that
+ * first background computation lands.
  */
-private fun progressLabel(session: ReadingSession, settings: RsvpSettings): String {
-    val wordsRead = (session.lastChunkIndex * settings.chunkSize).coerceIn(0, session.wordCount)
-    val wordsRemaining = session.wordCount - wordsRead
-    val percentLeft = if (session.wordCount > 0) (100 * wordsRemaining / session.wordCount) else 0
-    val totalSeconds = if (settings.wordsPerMinute > 0) (wordsRemaining * 60.0 / settings.wordsPerMinute).roundToInt() else 0
-    val hours = totalSeconds / 3600
-    val minutes = (totalSeconds % 3600) / 60
-    val seconds = totalSeconds % 60
-    return "%d:%02d:%02d (%d%%)".format(hours, minutes, seconds, percentLeft)
-}
+private fun progressLabel(estimate: ResumeEstimate?): String =
+    if (estimate == null) "" else "${formatDuration(estimate.remainingMillis / 1000)} (${estimate.percentLeft}%)"

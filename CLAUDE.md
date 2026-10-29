@@ -18,9 +18,50 @@ on a Fedora KDE machine (Qt 6.11, KF6 Kirigami 6.29); the user has run it
 under a real Plasma session and confirmed it working. The Android app
 builds a debug APK (AGP 8.11.2, Kotlin 2.2.21, JDK 21); the user has now
 installed and run it on real hardware (see "KDE dead-input bug +
-slider/preview follow-ups" below). KDE is at `v0.1.6`; Android is at
-`v0.1.7` (see "Android Material 3 Expressive + predictive back +
-animations pass" below, pushed to `main` and released).
+slider/preview follow-ups" below). Both apps are now at `v0.1.8` (see
+"Library time-left mismatch fix" below; KDE skipped `0.1.7`, which was an
+Android-only tag, so the shared tag matches both).
+
+**Library time-left mismatch fix → `v0.1.8` (Oct 2026, both apps) — engine
+unit tests only; neither app UI was built or run this session.** The user
+reported a library row's time left didn't match the reader's on Android;
+KDE had the identical bug. Both library rows estimated `wordsRemaining * 60
+/ WPM` with words-read approximated as `lastChunkIndex * chunkSize`, while
+the reader's footer sums the engine's real per-chunk delays
+(`remainingMillis`) — so the row ignored every sentence/comma/paragraph/
+long-word pause (an underestimate of tens of percent on normal prose) and
+drifted further after a chunk-size change. KDE also rounded seconds where
+the reader floors them. Fix, mirrored in both apps:
+
+- **Android:** new `engine/ResumeEstimate.kt` — `RsvpEngine.seekToSavedPosition(session)`
+  (the resume logic lifted out of `MainViewModel.openSession`, which now
+  calls it) and `estimateResume(session, settings)`, which tokenizes the
+  row's text in a scratch engine, resumes it the same way, and returns the
+  engine's own `remainingMillis`/`wordsRemaining`/`totalWords`.
+  `MainViewModel.libraryEstimates` computes these on `Dispatchers.Default`
+  from `combine(library, settings)`, caching per (row, settings) so one
+  row's progress write doesn't re-tokenize every book. `LibraryScreen`
+  renders them through the reader's own `formatDuration` (now `internal`).
+  New `ResumeEstimateTest` (4 tests).
+- **KDE:** `RsvpEngine::estimateResume(text, lastChunkIndex, lastCharOffset,
+  firstChapterStartWord)` (`Q_INVOKABLE`, same scratch-engine approach,
+  mirroring `LibraryPage.qml`'s row-click resume path; cached per row
+  position, cleared on `settingsChanged`) plus `seekToSavedPosition` moved
+  from `Main.qml` into C++. `LibraryPage.qml`'s `_progressLabel` uses it and
+  floors seconds like `ReaderPage._formatDuration`. Two new
+  `RsvpSeekTest` cases.
+
+Verification: Android `:engine:test` 75/75 green (10 suites, run standalone
+from `android/engine/` — the root build couldn't configure because this
+session's network policy blocks `dl.google.com`, so AGP and the Android SDK
+were unavailable); KDE core `ctest` 12/12 green against Ubuntu's Qt 6.4.2
+with `-DBUILD_QML_UI=OFF` (no KF6 Kirigami available), `-Wall -Wextra`
+clean; `qmllint` parses the edited QML. **Not** verified: `:app:assembleDebug`
+/ `lintDebug` (the `MainViewModel`/`LibraryScreen` changes were reviewed by
+hand but never compiled), the full Kirigami build, and any on-screen run.
+The `v0.1.8` release therefore went out **without** an APK or RPM attached
+— build them on the Fedora box (`./gradlew :app:assembleDebug`, `cpack -G
+RPM`) and upload them to the release.
 
 **Android Material 3 Expressive + predictive back + animations pass →
 shipped in `v0.1.7` (Sep 2026, Android only) — build/lint/unit-test
@@ -598,15 +639,15 @@ warning.
 The APK and RPM both build and are attached to the `v0.1.0` release. What
 remains is runtime verification on real hardware.
 
-### 1. Build & verify the Android app — ⚙️ BUILDS + LINTS clean (`v0.1.7`, Sep 2026); not yet run
+### 1. Build & verify the Android app — ⚙️ BUILDS + LINTS clean as of `v0.1.7` (Sep 2026; `v0.1.8` app changes uncompiled); not yet run
 
 ```
 cd android
 export JAVA_HOME=<a JDK 21>          # AGP 8.11 wants 17-21; JDK 21 used here
 export ANDROID_HOME=<sdk>            # needs platforms;android-36, build-tools;36.0.0
-./gradlew :app:assembleDebug        # -> app/build/outputs/apk/debug/app-debug.apk (versionCode 12 / 0.1.7)
+./gradlew :app:assembleDebug        # -> app/build/outputs/apk/debug/app-debug.apk (versionCode 13 / 0.1.8)
 ./gradlew :app:lintDebug           # 0 errors
-./gradlew :engine:test             # 71 green across 9 suites
+./gradlew :engine:test             # 75 green across 10 suites
 ```
 
 Material 3 Expressive + predictive back + animations pass (`v0.1.7`, see
@@ -740,7 +781,7 @@ Produces `rsvp-reader-0.1.0-1.x86_64.rpm`. `rpm -qip`/`-qlp`/`--requires`
 all check out. Still untested: `sudo dnf install ./rsvp-reader-*.rpm` on a
 clean machine.
 
-### 4. GitHub release — ✅ `v0.1.0`, `v0.1.3`, `v0.1.4`, `v0.1.5`, `v0.1.6`, `v0.1.7` cut
+### 4. GitHub release — ✅ `v0.1.0`, `v0.1.3`, `v0.1.4`, `v0.1.5`, `v0.1.6`, `v0.1.7`, `v0.1.8` cut
 
 `v0.1.0` has `rsvp-reader-0.1.0-1.x86_64.rpm` and `app-debug.apk` attached;
 `v0.1.3` — EPUB & DOCX support — `rsvp-reader-0.1.3-1.x86_64.rpm` + APK.
@@ -756,7 +797,10 @@ and `app-debug.apk` (`versionCode 11` / `0.1.6`) attached. `v0.1.7` —
 Android's Material 3 Expressive/predictive-back/animations pass (see
 "Android Material 3 Expressive + predictive back + animations pass"
 above) — is Android-only: `app-debug.apk` (`versionCode 12` / `0.1.7`)
-attached, no RPM (KDE is unchanged, still at `v0.1.6`). Release notes
+attached, no RPM (KDE is unchanged, still at `v0.1.6`). `v0.1.8` — the
+library time-left fix, both apps (`versionCode 13` / `0.1.8`, KDE
+`0.1.8`) — was cut from a session that couldn't build either app, so it
+has **no binaries attached yet**. Release notes
 flag the same runtime-unverified caveats as the "Build & verify the
 Android app" section above for anything not directly confirmed by the
 user. No CI/release-automation workflow in this repo (yet).

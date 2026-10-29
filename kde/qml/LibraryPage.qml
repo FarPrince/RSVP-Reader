@@ -47,23 +47,24 @@ Kirigami.ScrollablePage {
     }
 
     /**
-     * "MM:SS (P%)" -- time left to finish the book at the current WPM, and the
-     * percentage still unread. Words already read is approximated as
-     * `lastChunkIndex * chunkSize` rather than re-tokenizing the whole
-     * document just to render a library row.
+     * "h:mm:ss (P%)" -- time left to finish the book and the percentage still
+     * unread, exactly as the reader's footer will show it on reopening the row
+     * (RsvpEngine::estimateResume re-tokenizes with the current settings, so
+     * punctuation/paragraph pauses count). Formatted like ReaderPage's
+     * _formatDuration (floored seconds) so the two read identically.
      */
     function _progressLabel(m) {
-        const wpm = Math.max(1, rsvpEngine.wordsPerMinute);
-        const chunkSize = Math.max(1, rsvpEngine.chunkSize);
-        const wordsRead = Math.min(m.wordCount, m.lastChunkIndex * chunkSize);
-        const wordsRemaining = Math.max(0, m.wordCount - wordsRead);
-        const percentLeft = m.wordCount > 0 ? Math.round(100 * wordsRemaining / m.wordCount) : 0;
-        const totalSeconds = Math.max(0, Math.round(wordsRemaining * 60 / wpm));
-        const hours = Math.floor(totalSeconds / 3600);
-        const minutes = Math.floor((totalSeconds % 3600) / 60);
-        const seconds = totalSeconds % 60;
+        // Referencing a settings property subscribes this binding to
+        // settingsChanged, so rows refresh when WPM/pauses/chunk size change.
+        rsvpEngine.wordsPerMinute;
+        const e = rsvpEngine.estimateResume(m.text, m.lastChunkIndex, m.lastCharOffset,
+                                            m.firstChapterStartWord);
+        const s = Math.max(0, Math.floor(e.remainingMillis / 1000));
+        const hours = Math.floor(s / 3600);
+        const minutes = Math.floor((s % 3600) / 60);
+        const seconds = s % 60;
         const duration = hours + ":" + String(minutes).padStart(2, "0") + ":" + String(seconds).padStart(2, "0");
-        return duration + " (" + percentLeft + "%)";
+        return duration + " (" + e.percentLeft + "%)";
     }
 
     ListView {

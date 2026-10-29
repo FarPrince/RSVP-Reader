@@ -23,6 +23,7 @@ RsvpEngine::RsvpEngine(QObject *parent)
             scheduleTick();
         }
     });
+    connect(this, &RsvpEngine::settingsChanged, this, [this]() { m_resumeEstimates.clear(); });
 }
 
 void RsvpEngine::loadText(const QString &text)
@@ -233,6 +234,51 @@ void RsvpEngine::seekToCharOffset(int charOffset)
     const int wordIndex =
         static_cast<int>(m_sourceText.left(clamped).split(whitespace, Qt::SkipEmptyParts).size());
     seekToWord(wordIndex);
+}
+
+void RsvpEngine::seekToSavedPosition(int charOffset, int chunkIndex)
+{
+    if (charOffset >= 0) {
+        seekToCharOffset(charOffset);
+    } else {
+        seekTo(chunkIndex);
+    }
+}
+
+QVariantMap RsvpEngine::estimateResume(const QString &text, int lastChunkIndex,
+                                       int lastCharOffset, int firstChapterStartWord) const
+{
+    const QString key = QStringLiteral("%1:%2:%3:%4:%5")
+                            .arg(qHash(text))
+                            .arg(text.size())
+                            .arg(lastChunkIndex)
+                            .arg(lastCharOffset)
+                            .arg(firstChapterStartWord);
+    if (const auto it = m_resumeEstimates.constFind(key); it != m_resumeEstimates.constEnd()) {
+        return it.value();
+    }
+
+    RsvpEngine scratch;
+    scratch.m_settings = m_settings;
+    // Mirrors LibraryPage.qml's row click: resume where we left off, or --
+    // never read yet -- start at the first real chapter.
+    if (lastChunkIndex > 0) {
+        scratch.loadDocument(text, {}, 0);
+        scratch.seekToSavedPosition(lastCharOffset, lastChunkIndex);
+    } else {
+        scratch.loadDocument(text, {}, firstChapterStartWord);
+    }
+
+    const int words = scratch.totalWords();
+    const int left = scratch.wordsRemaining();
+    QVariantMap estimate{
+        {QStringLiteral("remainingMillis"), scratch.remainingMillis()},
+        {QStringLiteral("wordsRemaining"), left},
+        {QStringLiteral("totalWords"), words},
+        {QStringLiteral("percentLeft"), words > 0 ? qRound(100.0 * left / words) : 0},
+    };
+    m_resumeEstimates.insert(key, estimate);
+    return estimate;
 }
 
 void RsvpEngine::advance()

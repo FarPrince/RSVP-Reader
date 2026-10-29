@@ -183,11 +183,7 @@ Kirigami.ApplicationWindow {
     // since the position was saved. -1 = a row saved before this existed --
     // fall back to the old (chunk-size-dependent) behaviour for it.
     function seekToSavedPosition(charOffset, chunkIndex) {
-        if (charOffset >= 0) {
-            rsvpEngine.seekToCharOffset(charOffset)
-        } else {
-            rsvpEngine.seekTo(chunkIndex)
-        }
+        rsvpEngine.seekToSavedPosition(charOffset, chunkIndex)
     }
 
     // Hand any raw input -- a URL, a file path/URL, or a block of text -- to the

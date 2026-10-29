@@ -1,10 +1,12 @@
 #pragma once
 
+#include <QHash>
 #include <QList>
 #include <QObject>
 #include <QString>
 #include <QTimer>
 #include <QVariantList>
+#include <QVariantMap>
 #include <QVector>
 
 #include "Chapter.h"
@@ -65,6 +67,19 @@ public:
     Q_INVOKABLE void seekToChapter(int chapterIndex);
     /** Jump to the word at character offset `charOffset` in `sourceText`. */
     Q_INVOKABLE void seekToCharOffset(int charOffset);
+    /** Resume a saved library row in the loaded text: its chunk-size-
+     *  independent `charOffset` when it has one, else the legacy
+     *  `chunkIndex` (rows saved before charOffset existed store -1). */
+    Q_INVOKABLE void seekToSavedPosition(int charOffset, int chunkIndex);
+
+    /** {remainingMillis, wordsRemaining, totalWords, percentLeft} exactly as
+     *  the reader will show them the moment a library row is reopened under
+     *  the current settings -- re-tokenizes `text` in a scratch engine and
+     *  resumes it the way LibraryPage's row click does, so every punctuation,
+     *  paragraph and long-word pause is counted (not a flat words / WPM).
+     *  Cached per row position; the cache clears whenever settings change. */
+    Q_INVOKABLE QVariantMap estimateResume(const QString &text, int lastChunkIndex,
+                                           int lastCharOffset, int firstChapterStartWord) const;
 
     Q_INVOKABLE void play();
     Q_INVOKABLE void pause();
@@ -158,4 +173,5 @@ private:
     int m_currentIndex = 0;
     bool m_isPlaying = false;
     QTimer m_timer;
+    mutable QHash<QString, QVariantMap> m_resumeEstimates;
 };

@@ -13,12 +13,15 @@ import io.github.farprince.rsvpreader.engine.Chapter
 import io.github.farprince.rsvpreader.engine.DocumentExtractor
 import io.github.farprince.rsvpreader.engine.ExtractedArticle
 import io.github.farprince.rsvpreader.engine.ReadingSession
+import io.github.farprince.rsvpreader.engine.ResumeEstimate
 import io.github.farprince.rsvpreader.engine.RsvpChunk
 import io.github.farprince.rsvpreader.engine.RsvpEngine
 import io.github.farprince.rsvpreader.engine.RsvpSettings
 import io.github.farprince.rsvpreader.engine.RsvpTokenizer
 import io.github.farprince.rsvpreader.engine.chaptersFromJson
 import io.github.farprince.rsvpreader.engine.chaptersToJson
+import io.github.farprince.rsvpreader.engine.estimateResume
+import io.github.farprince.rsvpreader.engine.seekToSavedPosition
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -27,6 +30,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -66,6 +71,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val library: StateFlow<List<ReadingSession>> = libraryRepository.sessions
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Last [estimateResume] per (row, settings), so one row's progress write
+     *  doesn't re-tokenize every other book in the library. Only touched from
+     *  [libraryEstimates]' single collector. */
+    private var estimateCache: Map<Pair<ReadingSession, RsvpSettings>, ResumeEstimate> = emptyMap()
+
+    /**
+     * Each library row's time/words left, keyed by session id -- computed the
+     * same way the reader's footer is (see [estimateResume]), so the two agree.
+     * Tokenizes whole documents, hence [Dispatchers.Default].
+     */
+    val libraryEstimates: StateFlow<Map<Long, ResumeEstimate>> = combine(library, settings) { sessions, s ->
+        val next = sessions.associate { session ->
+            val key = session to s
+            key to (estimateCache[key] ?: estimateResume(session, s))
+        }
+        estimateCache = next
+        next.entries.associate { (key, estimate) -> key.first.id to estimate }
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     private val engine = RsvpEngine()
     private var tickerJob: Job? = null
@@ -208,20 +234,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val chunks = RsvpTokenizer.tokenize(session.text, settings.value)
         engine.updateChunks(chunks, preservePosition = false)
         engine.setDocument(session.text, chaptersFromJson(session.chaptersJson))
-        if (session.lastChunkIndex > 0) {
-            // charOffset is chunk-size-independent (unlike lastChunkIndex), so
-            // resuming lands in the right place even if "word(s) per flash"
-            // changed since this session was last saved. -1 = a row saved
-            // before this existed -- fall back to the old, chunk-size-
-            // dependent behaviour for it.
-            if (session.lastCharOffset >= 0) {
-                engine.seekToCharOffset(session.lastCharOffset)
-            } else {
-                engine.seekTo(session.lastChunkIndex)
-            }
-        } else {
-            engine.seekToWord(session.firstChapterStartWord)
-        }
+        engine.seekToSavedPosition(session)
         lastPersistedIndex = engine.currentIndex // already stored as this on disk
         _uiState.value = ReaderUiState(title = session.title)
         publishState()

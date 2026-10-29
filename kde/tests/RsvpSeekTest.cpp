@@ -145,6 +145,58 @@ private slots:
         QVERIFY(engine.currentIndex() >= 2);
         QVERIFY(engine.currentIndex() <= 3);
     }
+
+    // The library row's time left must be exactly what the reader shows after
+    // the same row is reopened -- it used to be a flat words / WPM estimate
+    // that ignored every punctuation/paragraph/long-word pause.
+    void estimateResumeMatchesTheReaderAfterResuming()
+    {
+        const QString text = QStringLiteral(
+            "Hello, world. This is a longer sentence with punctuation!\n\n"
+            "A second paragraph follows; extraordinarily verbose vocabulary appears here.");
+        const int offset = static_cast<int>(text.indexOf(QStringLiteral("second")));
+
+        for (int chunkSize = 1; chunkSize <= 4; ++chunkSize) {
+            RsvpSettings settings;
+            settings.chunkSize = chunkSize;
+            RsvpEngine library;
+            library.setSettings(settings);
+            RsvpEngine reader;
+            reader.setSettings(settings);
+
+            // Resumed row: LibraryPage's click path.
+            reader.loadDocument(text, {}, 0);
+            reader.seekToSavedPosition(offset, 5);
+            QVariantMap e = library.estimateResume(text, 5, offset, 0);
+            QCOMPARE(e.value(QStringLiteral("remainingMillis")).toLongLong(), reader.remainingMillis());
+            QCOMPARE(e.value(QStringLiteral("wordsRemaining")).toInt(), reader.wordsRemaining());
+            // Resumes at the chunk *containing* "second" -- "A second" from chunk size 2 up.
+            const int left = chunkSize == 1 ? 8 : 9;
+            QCOMPARE(e.value(QStringLiteral("wordsRemaining")).toInt(), left);
+            QCOMPARE(e.value(QStringLiteral("percentLeft")).toInt(), qRound(100.0 * left / 18));
+
+            // Never-read row: starts at the first real chapter.
+            reader.loadDocument(text, {}, 9);
+            e = library.estimateResume(text, 0, -1, 9);
+            QCOMPARE(e.value(QStringLiteral("remainingMillis")).toLongLong(), reader.remainingMillis());
+            QCOMPARE(e.value(QStringLiteral("wordsRemaining")).toInt(), 9);
+        }
+    }
+
+    void estimateResumeCountsPausesAndTracksSettings()
+    {
+        const QString text = QStringLiteral("One, two. Three!\n\nFour five six.");
+        RsvpEngine engine;
+        const qint64 at300 =
+            engine.estimateResume(text, 0, -1, 0).value(QStringLiteral("remainingMillis")).toLongLong();
+        QVERIFY(at300 > 6 * 60000 / 300); // strictly more than 6 words at 300 WPM
+
+        // A cached estimate must not survive a settings change.
+        engine.setWordsPerMinute(600);
+        const qint64 at600 =
+            engine.estimateResume(text, 0, -1, 0).value(QStringLiteral("remainingMillis")).toLongLong();
+        QCOMPARE(at600, at300 / 2);
+    }
 };
 
 QTEST_GUILESS_MAIN(RsvpSeekTest)

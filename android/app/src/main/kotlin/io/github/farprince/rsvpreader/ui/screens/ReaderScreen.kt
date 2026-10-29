@@ -335,9 +335,9 @@ private fun ReaderFooter(chapterTitle: String, remainingMillis: Long, wordsRemai
     }
 }
 
-/** "h:mm:ss" (no leading zero on hours). Shared formatting convention with
- *  LibraryScreen's per-row time-left label and the KDE app's equivalents. */
-private fun formatDuration(totalSeconds: Long): String {
+/** "h:mm:ss" (no leading zero on hours). Also renders LibraryScreen's
+ *  per-row time-left label, so the two read identically. */
+internal fun formatDuration(totalSeconds: Long): String {
     val s = totalSeconds.coerceAtLeast(0)
     val hours = s / 3600
     val minutes = (s % 3600) / 60
