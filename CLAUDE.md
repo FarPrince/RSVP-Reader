@@ -807,9 +807,15 @@ user. No CI/release-automation workflow in this repo (yet).
 
 ## Notes for whoever does this
 
-- The Android APK above is **debug-signed** (Android's standard debug
-  keystore) — installs fine for sideloading, not suitable for Play Store
-  distribution as-is. If you want a real release-signed build instead,
+- The Android APK above is **debug-signed** — installs fine for
+  sideloading, not suitable for Play Store distribution as-is. Since
+  `v0.1.8` the debug key is the committed `android/app/debug.keystore`
+  (standard `android`/`androiddebugkey` credentials, wired in
+  `app/build.gradle.kts`), not the machine's `~/.android/debug.keystore`.
+  Releases up to `v0.1.7` were signed by a per-machine key that was lost
+  when the build box was reset, so `v0.1.8` can't install over `v0.1.7`
+  (uninstall first, which wipes the library); every later release must
+  keep using the committed key, or it breaks updates again. If you want a real release-signed build instead,
   that means generating a signing keystore and wiring it into
   `app/build.gradle.kts`'s `signingConfigs` — nothing here currently
   assumes one exists, so treat that as a deliberate, separate decision

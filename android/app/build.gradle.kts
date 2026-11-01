@@ -30,7 +30,24 @@ android {
         jvmTarget = "21"
     }
 
+    // Committed debug keystore (Android's standard "android"/"androiddebugkey"
+    // credentials, not a secret) so every machine signs debug APKs with the same
+    // key -- otherwise a rebuilt box's fresh ~/.android/debug.keystore makes the
+    // next release's APK refuse to install over the previous one. This is the
+    // key v0.1.8 shipped with (SHA-256 D9:60:2B:91...).
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
