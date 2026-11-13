@@ -1,6 +1,15 @@
 package io.github.farprince.rsvpreader.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.combinedClickable
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +37,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.filled.AutoStories
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Deselect
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlaylistRemove
 import androidx.compose.material.icons.filled.ContentPaste
@@ -116,6 +130,13 @@ fun LibraryScreen(
     var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
     var fabOpen by remember { mutableStateOf(false) }
     var inputSheet by remember { mutableStateOf<String?>(null) } // "link" | "text"
+    // Batch selection, as in the KDE app: the header's Select button or a long-press starts it; taps then toggle.
+    var selecting by rememberSaveable { mutableStateOf(false) }
+    var selectedIds by rememberSaveable { mutableStateOf(emptyList<Long>()) }
+    fun endSelecting() { selecting = false; selectedIds = emptyList() }
+    fun toggle(id: Long) { selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id }
+    fun startSelecting(id: Long) { selecting = true; if (id !in selectedIds) selectedIds = selectedIds + id }
+    BackHandler(enabled = selecting) { endSelecting() }
 
     // A failed share/URL ingest never leaves the library, so this is where it shows.
     val snackbarHostState = remember { SnackbarHostState() }
@@ -151,11 +172,35 @@ fun LibraryScreen(
         }
     }
 
+    fun deleteMany(ids: List<Long>) {
+        val doomed = sessions.filter { it.id in ids }
+        endSelecting()
+        if (doomed.isEmpty()) return
+        if (doomed.size == 1) return delete(doomed.first())
+        viewModel.deleteSessions(doomed)
+        scope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val r = snackbarHostState.showSnackbar(
+                message = "Removed ${doomed.size} items from the library",
+                actionLabel = "Undo",
+                duration = SnackbarDuration.Short,
+            )
+            if (r == SnackbarResult.ActionPerformed) viewModel.restoreSessions(doomed)
+        }
+    }
+
     // The hero is the session open most recently in the reader, else the newest.
     val hero = sessions.firstOrNull { it.id == ui.sessionId } ?: sessions.firstOrNull()
     val rest = sessions.filter { it.id != hero?.id }
     val shown = rest.filter { filter.kind == null || it.kind() == filter.kind }
     val counts = Filter.entries.associateWith { f -> sessions.count { f.kind == null || it.kind() == f.kind } }
+    // What "Select all" covers: the Continue-reading card plus the rows the filter shows.
+    val visibleIds = listOfNotNull(hero?.id) + shown.map { it.id }
+    // Drop ids that no longer exist (removed elsewhere, or by the undo timing out).
+    LaunchedEffect(sessions) {
+        val live = sessions.map { it.id }.toSet()
+        if (selectedIds.any { it !in live }) selectedIds = selectedIds.filter { it in live }
+    }
 
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         LazyColumn(
@@ -171,10 +216,22 @@ fun LibraryScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Library", style = MaterialTheme.typography.displaySmall)
                         Text(
-                            if (sessions.isEmpty()) "Nothing here yet" else "${sessions.size} ${if (sessions.size == 1) "item" else "items"}",
+                            when {
+                                selecting -> "${selectedIds.size} selected"
+                                sessions.isEmpty() -> "Nothing here yet"
+                                else -> "${sessions.size} ${if (sessions.size == 1) "item" else "items"}"
+                            },
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (selecting) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                    if (sessions.isNotEmpty()) {
+                        androidx.compose.material3.TextButton(onClick = { if (selecting) endSelecting() else selecting = true }) {
+                            Icon(if (selecting) Icons.Default.Check else Icons.Default.Checklist, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (selecting) "Done" else "Select")
+                        }
+                        Spacer(Modifier.width(4.dp))
                     }
                     ExpressiveIconButton(Icons.Default.Settings, "Settings", onOpenSettings, tonal = true)
                 }
@@ -193,8 +250,11 @@ fun LibraryScreen(
                         session = hero,
                         estimate = estimates[hero.id],
                         playing = ui.isPlaying,
-                        onResume = { viewModel.openSession(hero); onOpenReader() },
+                        onResume = { if (selecting) toggle(hero.id) else { viewModel.openSession(hero); onOpenReader() } },
                         onDelete = { delete(hero) },
+                        selecting = selecting,
+                        selected = hero.id in selectedIds,
+                        onLongPress = { startSelecting(hero.id) },
                         modifier = Modifier.animateItem(placementSpec = ExpressiveMotion.defaultSpatialSpec()).padding(bottom = 16.dp),
                     )
                 }
@@ -221,8 +281,11 @@ fun LibraryScreen(
                     session = session,
                     estimate = estimates[session.id],
                     shape = segmentShape(i, shown.size),
-                    onClick = { viewModel.openSession(session); onOpenReader() },
+                    onClick = { if (selecting) toggle(session.id) else { viewModel.openSession(session); onOpenReader() } },
                     onDelete = { delete(session) },
+                    selecting = selecting,
+                    selected = session.id in selectedIds,
+                    onLongPress = { startSelecting(session.id) },
                     modifier = Modifier.animateItem(placementSpec = ExpressiveMotion.defaultSpatialSpec()),
                 )
             }
@@ -236,6 +299,27 @@ fun LibraryScreen(
                 modifier = Modifier.fillMaxSize(),
             ) {}
         }
+        AnimatedVisibility(
+            visible = selecting,
+            enter = slideInVertically(ExpressiveMotion.defaultSpatialSpec()) { it } + fadeIn(),
+            exit = slideOutVertically(ExpressiveMotion.defaultSpatialSpec()) { it } + fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp),
+        ) {
+            val all = visibleIds.isNotEmpty() && visibleIds.all { it in selectedIds }
+            SelectionBar(
+                count = selectedIds.size,
+                allSelected = all,
+                onClose = { endSelecting() },
+                onToggleAll = { selectedIds = if (all) selectedIds - visibleIds.toSet() else (selectedIds + visibleIds).distinct() },
+                onRemove = { deleteMany(selectedIds) },
+            )
+        }
+        AnimatedVisibility(
+            visible = !selecting,
+            enter = fadeIn() + scaleIn(),
+            exit = fadeOut() + scaleOut(),
+            modifier = Modifier.align(Alignment.BottomEnd),
+        ) {
         FabMenu(
             expanded = fabOpen,
             onExpandedChange = { fabOpen = it },
@@ -244,8 +328,9 @@ fun LibraryScreen(
                 FabMenuItem(Icons.Default.ContentPaste, "Paste text") { inputSheet = "text" },
                 FabMenuItem(Icons.Default.FileOpen, "Open a file") { openFileLauncher.launch(mimeTypes) },
             ),
-            modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(16.dp),
+            modifier = Modifier.navigationBarsPadding().padding(16.dp),
         )
+        }
         SnackbarHost(
             snackbarHostState,
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 88.dp),
@@ -272,6 +357,9 @@ private fun ContinueCard(
     playing: Boolean,
     onResume: () -> Unit,
     onDelete: () -> Unit,
+    selecting: Boolean,
+    selected: Boolean,
+    onLongPress: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val read = if (estimate != null && estimate.totalWords > 0) 1f - estimate.wordsRemaining.toFloat() / estimate.totalWords else 0f
@@ -281,24 +369,27 @@ private fun ContinueCard(
             chaptersFromJson(session.chaptersJson).lastOrNull { it.startWord <= at }?.title.orEmpty()
         }
     }
+    val cardShape = RoundedCornerShape(if (selected) Corners.lg else Corners.xl)
     Surface(
-        onClick = onResume,
-        shape = RoundedCornerShape(Corners.xl),
-        color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        modifier = modifier.fillMaxWidth(),
+        shape = cardShape,
+        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primaryContainer,
+        contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .combinedClickable(onClick = onResume, onLongClick = onLongPress),
     ) {
         Column(modifier = Modifier.padding(24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
-                    shape = RoundedCornerShape(Corners.lg),
+                    shape = RoundedCornerShape(if (selected) 28.dp else Corners.lg),
                     color = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(56.dp).rotate(-4f),
+                    modifier = Modifier.size(56.dp).rotate(if (selected) 0f else -4f),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            when (session.kind()) {
+                            if (selected) Icons.Default.Check else when (session.kind()) {
                                 SourceKind.BOOK -> Icons.AutoMirrored.Filled.MenuBook
                                 SourceKind.ARTICLE -> Icons.Default.AutoStories
                                 SourceKind.TEXT -> Icons.AutoMirrored.Filled.Notes
@@ -312,7 +403,7 @@ private fun ContinueCard(
                     Text("CONTINUE READING", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(bottom = 2.dp))
                     Text(session.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                RowMenu(session, onDelete = onDelete, modifier = Modifier.padding(start = 4.dp))
+                if (!selecting) RowMenu(session, onDelete = onDelete, onSelect = onLongPress, modifier = Modifier.padding(start = 4.dp))
             }
             Text(
                 listOf(chapter, "${(read * 100).roundToInt()}% read", estimate?.let { "${formatDuration(it.remainingMillis / 1000)} left" }.orEmpty())
@@ -325,7 +416,7 @@ private fun ContinueCard(
             Row(modifier = Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 WavyProgress(progress = read, playing = true, travel = playing, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(16.dp))
-                Button(onClick = onResume, shape = CircleShape) {
+                Button(onClick = onResume, shape = CircleShape, enabled = !selecting) {
                     Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Resume")
@@ -340,12 +431,17 @@ private fun ContinueCard(
  * pasted text -- the same split as the KDE app.
  */
 @Composable
-private fun RowMenu(session: ReadingSession, onDelete: () -> Unit, modifier: Modifier = Modifier) {
+private fun RowMenu(session: ReadingSession, onDelete: () -> Unit, onSelect: () -> Unit, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
     val book = session.kind() == SourceKind.BOOK
     Box(modifier = modifier) {
         ExpressiveIconButton(Icons.Default.MoreVert, "More for “${session.title}”", { open = true }, size = 44.dp, toggled = open)
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, shape = RoundedCornerShape(Corners.lg)) {
+            DropdownMenuItem(
+                text = { Text("Select") },
+                leadingIcon = { Icon(Icons.Default.Checklist, contentDescription = null) },
+                onClick = { open = false; onSelect() },
+            )
             DropdownMenuItem(
                 text = { Text(if (book) "Remove from library" else "Delete", color = MaterialTheme.colorScheme.error) },
                 leadingIcon = {
@@ -369,6 +465,9 @@ private fun LibraryRow(
     shape: androidx.compose.ui.graphics.Shape,
     onClick: () -> Unit,
     onDelete: () -> Unit,
+    selecting: Boolean,
+    selected: Boolean,
+    onLongPress: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val dismissState = rememberSwipeToDismissBoxState()
@@ -377,6 +476,7 @@ private fun LibraryRow(
         state = dismissState,
         modifier = modifier,
         onDismiss = { onDelete() },
+        gesturesEnabled = !selecting,
         backgroundContent = {
             Box(
                 modifier = Modifier
@@ -390,9 +490,22 @@ private fun LibraryRow(
             }
         },
     ) {
-        Surface(onClick = onClick, shape = shape, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Surface(
+            shape = shape,
+            color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .combinedClickable(onClick = onClick, onLongClick = onLongPress),
+        ) {
             Row(modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                KindTile(session.kind())
+                if (selected) {
+                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(44.dp)) {
+                        Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.Check, contentDescription = null) }
+                    }
+                } else {
+                    KindTile(session.kind())
+                }
                 Spacer(Modifier.width(16.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(session.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -404,7 +517,39 @@ private fun LibraryRow(
                     )
                     SegmentedProgress(read, Modifier.fillMaxWidth().padding(top = 8.dp), height = 4.dp)
                 }
-                RowMenu(session, onDelete = onDelete)
+                if (!selecting) RowMenu(session, onDelete = onDelete, onSelect = onLongPress) else Spacer(Modifier.width(12.dp))
+            }
+        }
+    }
+}
+
+/** Floats at the bottom while selecting: close, how many, select all/none, and Remove. */
+@Composable
+private fun SelectionBar(count: Int, allSelected: Boolean, onClose: () -> Unit, onToggleAll: () -> Unit, onRemove: () -> Unit) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shadowElevation = 6.dp,
+    ) {
+        Row(modifier = Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            ExpressiveIconButton(Icons.Default.Close, "Stop selecting", onClose)
+            androidx.compose.material3.TextButton(onClick = onToggleAll) {
+                Icon(if (allSelected) Icons.Default.Deselect else Icons.Default.SelectAll, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(if (allSelected) "Select none" else "Select all")
+            }
+            Button(
+                onClick = onRemove,
+                enabled = count > 0,
+                shape = CircleShape,
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
+                ),
+            ) {
+                Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(if (count > 0) "Remove $count" else "Remove")
             }
         }
     }

@@ -92,6 +92,9 @@ build + lint + engine tests only, NOT run on a device.**
   library couldn't be cleared); every card now has a ⋮ menu. Books get
   "Remove from library" (the file is untouched), articles and pasted text
   get "Delete", matching KDE; swipe still works; Undo either way.
+- Batch select, as on KDE: header "Select" button, ⋮ → Select, or
+  long-press a card; taps toggle; a floating bar has Select all/none and
+  "Remove N" (one undo for the lot); back or ✕ leaves selection mode.
 - Read aloud (`speech/ReadAloud.kt`, headphones button in the reader
   toolbar and Settings → Reading, persisted `RsvpSettings.readAloud`):
   Android TTS speaks sentence-aligned segments and `onRangeStart` drives

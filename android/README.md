@@ -58,7 +58,10 @@ OLED themes), integrated with the Android sharesheet.
   setting). Headphones button in the reader toolbar, or Settings → Reading.
 - Every library card has a ⋮ menu: **Remove from library** for a book (the
   file itself is never touched), **Delete** for an article or pasted text,
-  as in the KDE app; rows also swipe away. Both are undoable.
+  as in the KDE app; rows also swipe away. Both are undoable. **Select**
+  (header button, the ⋮ menu, or a long-press) starts batch selection: tap
+  cards to toggle, then Select all / Remove from the floating bar; back
+  leaves it.
 
 ## Project layout
 
