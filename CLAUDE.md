@@ -4,14 +4,151 @@ Two independent, idiomatically-native RSVP (speed-reading) apps sharing a
 design, not code:
 
 - `android/` — Kotlin + Jetpack Compose + Material 3 (stable `MaterialTheme`;
-  Expressive is still internal in material3 1.4.0).
-- `kde/` — C++20 + Qt6 + Kirigami (KDE Frameworks 6).
+  Expressive is still internal in material3 1.4.0, so the expressive
+  components are hand-built in `ui/components/Expressive.kt`).
+- `kde/` — C++20 + Qt6 Quick, Material 3 Expressive via the vendored/adapted
+  `kde/qml/M3E` module (no Kirigami since the M3E rebuild below).
+
+Both UIs follow the M3E mockup (Design artifact
+https://claude.ai/artifact/GuYnzpFYWAryL2SJxH7yxp) and the guideline repo
+github.com/FarPrince/material-3-expressive-qt.
 
 Full context (feature set, architecture rationale, per-app details) is in
 the root `README.md`, `android/README.md`, and `kde/README.md` — read
 those first.
 
 ## Current status
+
+**Material 3 Expressive UI rebuild, both apps (Nov 2026) — committed as
+`0.1.9` on branch `m3e-rebuild`, not merged or released.** Asked for by the user ("rebuild the UX for both apps in M3
+Expressive, guideline material-3-expressive-qt, mockup first"); mockup
+approved, then both UIs rewritten. Engine/model logic is unchanged apart
+from the small additions noted.
+
+- **KDE (verified off-screen, not on a real Plasma session):** Kirigami is
+  gone. `qml/M3E/` is the guideline's M3E module (commit 520a8270) plus
+  `Chip`, `Snackbar`, `NavRail`, `FloatingToolbar`, `ListGroup`/`ListRow`,
+  `MDialog`, `MTextField`, `MScrollBar`; durations scale with KDE's
+  `AnimationDurationFactor`; Material Icons Round is bundled; a fix to
+  `ConnectedButtonGroup` (narrow segments got pointed edges). New C++:
+  `M3Scheme` (scheme JSON from a seed, via vendored material-color-utilities
+  in `src/third_party/mcu`, absl call patched out; matches the guideline's
+  Rust scheme-gen exactly — tested) and `ThemeBridge` (portal accent-color +
+  color-scheme with `kdeglobals` fallback, watched live, plus
+  AnimationDurationFactor). `LibraryModel::removeById` backs Undo-on-delete
+  (the row is hidden until the snackbar expires). Pages: nav rail; Library
+  (paste/link pill, Continue-reading hero, filter chips, card grid); Reader
+  (Flash/Page connected toggle replacing "Normal view", Contents side panel,
+  floating toolbar with play morph + WPM stepper, wavy progress with chapter
+  ticks and drag-to-seek, focus mode with auto-hiding chrome, keyboard
+  shortcuts); Settings (connected list sections + live preview panel; the
+  full-size position preview is now in-page, pixel-exact with the reader
+  band, and never touches `Overlay` — see the dead-input bug below).
+  `RSVP_TEST_STEPS` in `main.cpp` drives a scripted off-screen run
+  (`testStep()` in Main.qml; `grab:<path>` screenshots via grabWindow).
+  Qt ≥ 6.9 now required for the UI (RectangularShadow, per-corner radii);
+  RPM requires updated, `kf6-kirigami` dropped.
+  Verified: `ctest` 13/13 (new `ThemeBridgeTest`, extra `LibraryModelTest`
+  case), `-Wall -Wextra` clean, `qmllint` clean of real errors, and
+  scripted offscreen screenshots of every page in light/dark/black and two
+  accents, delete+undo, both dialogs, motion factor 0. Built with
+  `-DBUNDLE_GO_READABILITY=OFF` (no Go on this box). **Not** verified: a
+  real Plasma window (portal reads, live accent changes, tray, focus-mode
+  fullscreen under KWin, pointer feel).
+- **Android (builds + lints; NOT run on a device):** new `ui/components/Expressive.kt`
+  (ConnectedButtonGroup, WavyProgress, PlayPauseButton, FloatingToolbar,
+  ExpressiveIconButton, ListSection/ListRow, FabMenu, KindTile,
+  SegmentedProgress), `ContentsSheet.kt` (was ChapterDrawer; now a modal
+  bottom sheet), `PageView.kt` (was DocumentView; inline in the reader),
+  rewritten Library/Reader/Settings screens, Theme with expressive shapes/
+  type and a cross-faded scheme. Preset-accent schemes come from
+  `ui/theme/M3Schemes.kt`, **generated** by `kde/tools/android-schemes.cpp`
+  (`cmake --build build --target android-schemes`) so presets match KDE.
+  Routes reduced to library/reader/settings. ViewModel gained
+  `seekToFraction` and `ReaderUiState.sessionId`. `PlaybackControls.kt`
+  removed. Verified: `:app:assembleDebug` succeeds (versionCode still 13 /
+  0.1.8 — not bumped), `:app:lintDebug` 0 errors / 14 warnings,
+  `:engine:test` 75/75. Built with a scratch JDK 21 + SDK (platform 36,
+  build-tools 36.0.0; the user OK'd accepting the SDK licence). **Not**
+  verified: anything on a device or emulator — every screen, gesture, the
+  FAB menu, the wave, sheets, focus mode and the scheme cross-fade are
+  unseen at runtime.
+
+**Android: reader word and time-left were black on dark/OLED (Nov 2026) —
+in `0.1.9`, build + lint only.** The rebuilt screens have no Scaffold/
+Surface above the reader band, so `Text` without a colour got
+`LocalContentColor`'s default (black). `RsvpReaderTheme` now provides
+`LocalContentColor = onBackground` at the root; the word and the time-left
+label also set `onSurface` explicitly. Not run on a device.
+Same round: `ExpressiveIconButton`'s ripple came from a `combinedClickable`
+outside the Surface (which clips only its content), so the hover/press
+highlight was a square; it is now clipped to the button's morphing shape.
+KDE's `IconButton` was already right (StateLayer takes the parent radius).
+
+**Android: read aloud + library remove/delete → `0.1.9` (Nov 2026) —
+build + lint + engine tests only, NOT run on a device.**
+
+- Library: the "Continue reading" card had no delete at all (a one-item
+  library couldn't be cleared); every card now has a ⋮ menu. Books get
+  "Remove from library" (the file is untouched), articles and pasted text
+  get "Delete", matching KDE; swipe still works; Undo either way.
+- Read aloud (`speech/ReadAloud.kt`, headphones button in the reader
+  toolbar and Settings → Reading, persisted `RsvpSettings.readAloud`):
+  Android TTS speaks sentence-aligned segments and `onRangeStart` drives
+  the engine position (the timer is off meanwhile), so the flashed word
+  follows the voice. Rate ≈ WPM/165. Manifest has the `TTS_SERVICE`
+  `<queries>` entry Android 11+ needs to find the engine.
+- The reader shows a spinner + message while a link/file loads, and a
+  snackbar for errors raised while reading.
+- **On-device AI was built and then removed at the user's request** (they
+  don't want it; Gemini Nano is a ~3 GB AICore download). It was
+  Gemini Nano via ML Kit `genai-prompt` (recap on resume, article
+  summaries, article clutter removal, word lookup + ML Kit translation).
+  The user ran that build, so their phone's Room DB is at **v4** with a
+  `summary` column: the schema stays at v4 (`MIGRATION_3_4`) with the
+  column kept but unused, so 0.1.9 opens it without a downgrade crash. Do
+  not drop it without a 4→5 migration. Don't re-add AI features unasked.
+
+**KDE feedback round on the M3E build (Nov 2026, KDE only) — in `0.1.9`.**
+The user ran the rebuilt app under Plasma and reported eight issues; all fixed:
+
+- **Lost reading position (real bug, pre-dated the rebuild):**
+  `RsvpEngine::pause()` emitted `playingChanged` even when nothing was
+  playing, and `seekTo()` paused *before* moving. Main.qml saves progress on
+  `playingChanged`, so opening a library row wrote position 0 over the row's
+  saved one, then seeked. The card then showed the whole book's time while
+  the reader showed the true remainder (the "time left doesn't match"
+  report). Fixed: `pause()` only emits on a real play→pause, `seekTo()`
+  moves then pauses. Two new `RsvpSeekTest` cases; reproduced and confirmed
+  fixed off-screen against a copy of the user's real library. Android
+  doesn't have it (`openSession` persists the old session first).
+  `estimateResume` also now resumes on `lastCharOffset > 0` like `openSession`.
+- `M3E/Card`: its MouseArea covered the card's content, so the card's delete
+  button was never clickable — moved under the content; added
+  `contextRequested` / `clickModifiers`. `M3E/MSlider` ignores the wheel
+  (the page scrolls). New `M3E/MMenu`; `PillButton kind: "error"`.
+- Library: centred column and empty state; fixed-height cards (from
+  FontMetrics) so nothing is cut off; ⋮ / right-click menu ("Remove from
+  library" for books — the file is untouched — "Delete" for articles/pasted
+  text); selection mode (Select button, Ctrl/Shift+click, Ctrl+A, Esc,
+  Delete) with a floating Select all / Remove bar; every removal undoable.
+  The hero card grows with a wrapped title.
+- Settings column centred between rail and preview. Reader: hovering a
+  chapter mark on the progress bar shows that chapter's title.
+- go-readability bundled again (Go installed on this box).
+- Scrolling: the guideline's `M3E/WheelScroll.qml` (left out of the first
+  copy) is now in every Flickable/ListView. A wheel notch moves 20 px × the
+  system's wheel lines (60 px by default) with a short glide, as Kirigami
+  does, and a touchpad drags and flings. Before this, a notch flung the page.
+  New test steps: `wheel:x,y,angle` (C++, a real QWheelEvent) and `scrolly`.
+
+Verified: `ctest` 13/13, clean build with `BUNDLE_GO_READABILITY=ON`,
+offscreen screenshots (light/dark) of library, menu, selection, delete +
+undo snackbar, settings and the chapter tooltip. Wheel scrolling measured
+off-screen: 60 px a notch on Library and Settings, notches add up, a notch
+over a slider scrolls the page and leaves the value alone. Touchpad
+flinging and the three ListViews were not exercised. **Not** verified in the
+user's Plasma session: real hover/right-click/wheel feel.
 
 Both halves now compile for real. The KDE app was built, run, and packaged
 on a Fedora KDE machine (Qt 6.11, KF6 Kirigami 6.29); the user has run it
@@ -707,8 +844,8 @@ app's Kotlin can't move past 2.2.21 until KSP catches up.
 ### 2. Build & verify the KDE app — ✅ BUILDS + PACKAGES (Fedora, Go 1.26, Sep 2026); GUI not click-tested
 
 ```
-sudo dnf install cmake extra-cmake-modules gcc-c++ rpm-build golang \
-  qt6-qtbase-devel qt6-qtdeclarative-devel kf6-kirigami-devel
+sudo dnf install cmake gcc-c++ rpm-build golang \
+  qt6-qtbase-devel qt6-qtdeclarative-devel     # Qt 6.9+; no Kirigami since the M3E rebuild
 
 cd kde
 cmake -B build                       # -DGO_READABILITY_VERSION=vX.Y.Z to change the pin

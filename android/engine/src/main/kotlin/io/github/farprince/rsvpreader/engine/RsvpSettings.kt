@@ -23,6 +23,8 @@ data class RsvpSettings(
     val accentArgb: Long = 0L,
     /** Key of a bundled reader typeface (see `res/font` on the app side), or "" to use [fontFamily] instead. */
     val readerTypeface: String = "",
+    /** Android: speak the text aloud (text-to-speech) while the words flash, in step with the voice. */
+    val readAloud: Boolean = false,
 ) {
     init {
         require(wordsPerMinute in 60..1500) { "wordsPerMinute out of range: $wordsPerMinute" }

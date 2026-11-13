@@ -35,6 +35,7 @@ class SettingsRepository(private val context: Context) {
         val READER_OFFSET_FRACTION = doublePreferencesKey("reader_offset_fraction")
         val ACCENT_ARGB = longPreferencesKey("accent_argb")
         val READER_TYPEFACE = stringPreferencesKey("reader_typeface")
+        val READ_ALOUD = booleanPreferencesKey("read_aloud")
     }
 
     val settingsFlow: Flow<RsvpSettings> = context.settingsDataStore.data.map { prefs ->
@@ -63,6 +64,7 @@ class SettingsRepository(private val context: Context) {
                 readerOffsetFraction = prefs[Keys.READER_OFFSET_FRACTION] ?: 0.0,
                 accentArgb = prefs[Keys.ACCENT_ARGB] ?: 0L,
                 readerTypeface = prefs[Keys.READER_TYPEFACE] ?: "",
+                readAloud = prefs[Keys.READ_ALOUD] ?: false,
             )
         }.getOrDefault(RsvpSettings())
     }
@@ -85,6 +87,7 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.READER_OFFSET_FRACTION] = settings.readerOffsetFraction
             prefs[Keys.ACCENT_ARGB] = settings.accentArgb
             prefs[Keys.READER_TYPEFACE] = settings.readerTypeface
+            prefs[Keys.READ_ALOUD] = settings.readAloud
         }
     }
 }

@@ -8,6 +8,7 @@ import android.util.Patterns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.farprince.rsvpreader.RsvpReaderApp
+import io.github.farprince.rsvpreader.speech.ReadAloud
 import io.github.farprince.rsvpreader.engine.ArticleExtractor
 import io.github.farprince.rsvpreader.engine.Chapter
 import io.github.farprince.rsvpreader.engine.DocumentExtractor
@@ -57,6 +58,10 @@ data class ReaderUiState(
     val sourceText: String = "",
     val currentCharOffset: Int = 0,
     val totalWords: Int = 0,
+    /** Library id of the session open in the reader (0 = none yet); the library's "Continue reading" card. */
+    val sessionId: Long = 0L,
+    /** What the reader is waiting on while [isLoading] ("Fetching the article…"). */
+    val loadingMessage: String = "",
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -106,6 +111,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _navigateToReader = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val navigateToReader = _navigateToReader.asSharedFlow()
 
+    // ── read aloud ──
+    private var readAloud: ReadAloud? = null
+    /** Incremental char offset -> word index for the spoken word (see [onSpokenWord]). */
+    private var spokenOffset = 0
+    private var spokenWord = 0
+
     /** Entry point for share-sheet text/URLs, PROCESS_TEXT selections, and manual paste. */
     fun ingestSharedText(rawText: String) {
         val trimmed = rawText.trim()
@@ -124,7 +135,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * thread, then hands the result to [loadText].
      */
     fun ingestUri(uri: Uri, displayName: String? = null) {
-        _uiState.value = _uiState.value.copy(isLoading = true, loadError = null)
+        _uiState.value = _uiState.value.copy(isLoading = true, loadError = null, loadingMessage = "Opening the file…")
         viewModelScope.launch {
             val resolver = getApplication<Application>().contentResolver
             runCatching {
@@ -188,6 +199,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // articleFetcher.fetch() is a blocking OkHttp call -- viewModelScope defaults to
             // Dispatchers.Main, so without this it throws NetworkOnMainThreadException on every
             // shared URL (e.g. Chrome's "Share" sends the page URL as plain text).
+            _uiState.value = _uiState.value.copy(loadingMessage = "Fetching the article…")
             val article = runCatching { withContext(Dispatchers.IO) { articleFetcher.fetch(url) } }
             article.onSuccess {
                 loadText(title = it.title.ifBlank { url }, text = it.text, sourceUrl = url)
@@ -224,6 +236,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val id = libraryRepository.save(session)
             activeSession = session.copy(id = id)
+            _uiState.value = _uiState.value.copy(sessionId = id)
         }
         _navigateToReader.tryEmit(Unit)
     }
@@ -236,7 +249,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         engine.setDocument(session.text, chaptersFromJson(session.chaptersJson))
         engine.seekToSavedPosition(session)
         lastPersistedIndex = engine.currentIndex // already stored as this on disk
-        _uiState.value = ReaderUiState(title = session.title)
+        _uiState.value = ReaderUiState(title = session.title, sessionId = session.id)
         publishState()
         _navigateToReader.tryEmit(Unit)
     }
@@ -254,12 +267,69 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun play() {
         engine.play()
         publishState()
-        scheduleTick()
+        if (!engine.isPlaying) return
+        if (settings.value.readAloud) startSpeech() else scheduleTick()
     }
 
     fun pause() {
         engine.pause()
         tickerJob?.cancel()
+        readAloud?.stop()
+        publishState()
+        persistProgress()
+    }
+
+    // ── read aloud: the voice drives the position ──
+
+    private fun startSpeech() {
+        tickerJob?.cancel()
+        val tts = readAloud ?: ReadAloud(
+            getApplication(),
+            onWord = ::onSpokenWord,
+            onFinished = ::onSpeechFinished,
+            onFailure = { message ->
+                pause()
+                _uiState.value = _uiState.value.copy(loadError = message)
+            },
+        ).also { readAloud = it }
+        val from = engine.currentCharOffset
+        spokenOffset = 0
+        spokenWord = 0
+        countWordsTo(from)
+        tts.start(engine.sourceText, from, settings.value.wordsPerMinute)
+    }
+
+    /** Advances [spokenWord] (the global word index at [spokenOffset]) to [offset]; rewinds by recounting. */
+    private fun countWordsTo(offset: Int) {
+        val text = engine.sourceText
+        val target = offset.coerceIn(0, text.length)
+        if (target < spokenOffset) { spokenOffset = 0; spokenWord = 0 }
+        var i = spokenOffset
+        var words = spokenWord
+        while (i < target) {
+            // a word starts here: same count as RsvpEngine.seekToCharOffset's split of the prefix
+            if (!text[i].isWhitespace() && (i == 0 || text[i - 1].isWhitespace())) words++
+            i++
+        }
+        spokenOffset = target
+        spokenWord = words
+    }
+
+    private fun onSpokenWord(charOffset: Int) {
+        if (!engine.isPlaying) return
+        countWordsTo(charOffset)
+        val before = engine.currentIndex
+        engine.seekToWord(spokenWord)
+        if (engine.currentIndex != before) {
+            publishState()
+            persistProgress()
+        }
+    }
+
+    private fun onSpeechFinished() {
+        if (!engine.isPlaying || engine.size == 0) return
+        engine.seekTo(engine.size - 1)
+        engine.advance() // past the end: finished, and stops playing
         publishState()
         persistProgress()
     }
@@ -314,6 +384,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         persistProgress()
     }
 
+    /** Jumps to [fraction] (0..1) of the way through the document: the reader's progress bar, dragged. */
+    fun seekToFraction(fraction: Float) {
+        if (engine.size == 0) return
+        seekTo((fraction.coerceIn(0f, 1f) * (engine.size - 1)).toInt())
+    }
+
     /** Jumps to the word at character offset [charOffset] in the document's full text (normal view -> reader). */
     fun seekToCharOffset(charOffset: Int) {
         pause()
@@ -350,6 +426,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     engine.updateChunks(chunks, preservePosition = true)
                 }
             }
+            // Switching read-aloud, or the speed while the voice is on, restarts playback in the new mode.
+            val speechChanged = previous.readAloud != updated.readAloud ||
+                (updated.readAloud && previous.wordsPerMinute != updated.wordsPerMinute)
+            if (engine.isPlaying && speechChanged) {
+                pause()
+                play()
+            }
             publishState()
         }
     }
@@ -385,6 +468,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { libraryRepository.updateProgress(session.id, index, charOffset) }
     }
 
+    override fun onCleared() {
+        readAloud?.shutdown()
+        super.onCleared()
+    }
+
     private fun publishState() {
         _uiState.value = _uiState.value.copy(
             chunk = engine.currentChunk,
@@ -393,6 +481,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             isFinished = engine.isFinished,
             remainingMillis = engine.remainingMillis(),
             isLoading = false,
+            loadingMessage = "",
             wordsRemaining = engine.wordsRemaining,
             trailingContext = engine.trailingContext(),
             chapters = engine.chapters,

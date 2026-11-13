@@ -11,11 +11,11 @@ idiomatically-native codebases, not a shared cross-platform port:
 
 | | Android | Fedora KDE |
 |---|---|---|
-| Stack | Kotlin, Jetpack Compose, Material 3 Expressive | C++20, Qt6, Kirigami (KDE Frameworks 6) |
+| Stack | Kotlin, Jetpack Compose, Material 3 Expressive | C++20, Qt6 Quick, Material 3 Expressive (`kde/qml/M3E`) |
 | Get text *in* | Sharesheet (`ACTION_SEND`), text-selection toolbar (`ACTION_PROCESS_TEXT`), "Open with" + in-app picker for files | Drag & drop, CLI arg, "Open With" from Dolphin, in-app file picker, clipboard-read from the tray |
 | Input formats | Plain text, web URL, `.epub`, `.docx`, `.html` | Plain text, web URL, `.epub`, `.docx`, `.html`, `.txt`/`.md` |
 | Article extraction | [Readability4J](https://github.com/dankito/Readability4J) (in-process) | bundled [`readeck/go-readability`](https://codeberg.org/readeck/go-readability) CLI, C++ heuristic fallback |
-| Styling | Material 3 Expressive, Material You dynamic color | Real Kirigami/Breeze widgets — Plasma theming comes for free |
+| Styling | Material 3 Expressive, Material You dynamic color or a preset accent | Material 3 Expressive, colours built from the Plasma accent (or a preset), Plasma light/dark and animation speed |
 | Details | [`android/README.md`](android/README.md) | [`kde/README.md`](kde/README.md) |
 
 EPUB and DOCX are both ZIP-of-XML, so ingestion is "unzip, walk the XML,
@@ -27,9 +27,10 @@ jsoup, KDE uses a vendored [miniz](https://github.com/richgel999/miniz) +
 
 The KDE app could have been a Kotlin/Compose-Multiplatform port sharing
 code with Android, at the cost of only approximating Plasma's look. Native
-C++/Qt6/Kirigami was chosen instead so it actually *is* a Plasma app —
-real Breeze theming, real Kirigami components — not a Kotlin app wearing a
-KDE-flavored skin. The tradeoff is that the RSVP engine, settings model,
+C++/Qt6 was chosen instead so it is a real desktop app (portal file
+dialogs, the tray, D-Bus screensaver inhibition, the Plasma accent and
+animation settings), with both apps now sharing one Material 3 Expressive
+design rather than one codebase. The tradeoff is that the RSVP engine, settings model,
 tokenizer, and the EPUB/DOCX/article extraction layer are implemented
 twice (once in Kotlin under `android/engine/`, once in C++ under
 `kde/src/`), kept intentionally close in design so the two apps behave the

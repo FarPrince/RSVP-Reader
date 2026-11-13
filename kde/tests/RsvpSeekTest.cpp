@@ -1,3 +1,4 @@
+#include <QSignalSpy>
 #include <QTest>
 #include <QVariantList>
 #include <QVariantMap>
@@ -149,6 +150,32 @@ private slots:
     // The library row's time left must be exactly what the reader shows after
     // the same row is reopened -- it used to be a flat words / WPM estimate
     // that ignored every punctuation/paragraph/long-word pause.
+    // Main.qml saves the reading position on playingChanged. A seek on a document that isn't playing (opening a
+    // library row) must not emit it, or the save writes the pre-seek position 0 over the row's real one.
+    void seekWhilePausedDoesNotEmitPlayingChanged()
+    {
+        RsvpEngine engine;
+        engine.loadDocument(kTwelveWords);
+        QSignalSpy spy(&engine, &RsvpEngine::playingChanged);
+        engine.seekToSavedPosition(-1, 7);
+        engine.seekToWord(3);
+        engine.pause();
+        QCOMPARE(spy.count(), 0);
+    }
+
+    // Seeking while playing stops playback, and the stop is reported only after the move.
+    void seekWhilePlayingReportsThePauseAtTheNewPosition()
+    {
+        RsvpEngine engine;
+        engine.loadDocument(kTwelveWords);
+        engine.play();
+        int indexAtPause = -1;
+        connect(&engine, &RsvpEngine::playingChanged, this, [&]() { indexAtPause = engine.currentIndex(); });
+        engine.seekToWord(9);
+        QCOMPARE(indexAtPause, 9);
+        QVERIFY(!engine.isPlaying());
+    }
+
     void estimateResumeMatchesTheReaderAfterResuming()
     {
         const QString text = QStringLiteral(

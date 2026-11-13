@@ -27,6 +27,9 @@ data class ReadingSessionEntity(
     val chaptersJson: String = "",
     val firstChapterStartWord: Int = 0,
     val lastCharOffset: Int = -1,
+    /** Unused. Added by a build with on-device AI summaries (since removed); kept so the schema stays at v4
+     *  and a phone that already ran that build doesn't hit a Room downgrade. */
+    val summary: String = "",
 )
 
 fun ReadingSessionEntity.toDomain() = ReadingSession(
@@ -89,7 +92,15 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
     }
 }
 
-@Database(entities = [ReadingSessionEntity::class], version = 3, exportSchema = false)
+/** Adds the `summary` column (v0.1.9). It held on-device AI summaries in a build that was never released; the
+ *  feature is gone but the column stays so that build's v4 database opens without a downgrade. */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE reading_sessions ADD COLUMN summary TEXT NOT NULL DEFAULT ''")
+    }
+}
+
+@Database(entities = [ReadingSessionEntity::class], version = 4, exportSchema = false)
 abstract class LibraryDatabase : RoomDatabase() {
     abstract fun readingSessionDao(): ReadingSessionDao
 
@@ -103,7 +114,7 @@ abstract class LibraryDatabase : RoomDatabase() {
                     context.applicationContext,
                     LibraryDatabase::class.java,
                     "rsvp-library.db",
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
             }
     }
 }

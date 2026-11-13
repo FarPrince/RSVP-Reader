@@ -143,6 +143,20 @@ private slots:
         QCOMPARE(model.sessionById(id).value(QStringLiteral("firstChapterStartWord")).toInt(), 7);
     }
 
+    void removeByIdDeletesOnlyThatSession()
+    {
+        LibraryModel model(QStringLiteral(":memory:"), QStringLiteral("removeById"));
+        const qint64 a = model.addSession(QStringLiteral("A"), QStringLiteral("alpha text"));
+        const qint64 b = model.addSession(QStringLiteral("B"), QStringLiteral("beta text"));
+        QCOMPARE(model.rowCount(), 2);
+        model.removeById(a);
+        QCOMPARE(model.rowCount(), 1);
+        QVERIFY(model.sessionById(a).isEmpty());
+        QCOMPARE(model.sessionById(b).value(QStringLiteral("title")).toString(), QStringLiteral("B"));
+        model.removeById(12345); // unknown id: no-op
+        QCOMPARE(model.rowCount(), 1);
+    }
+
     void removeAtDeletesTheRow()
     {
         LibraryModel model(QStringLiteral(":memory:"), QStringLiteral("test-remove-at"));

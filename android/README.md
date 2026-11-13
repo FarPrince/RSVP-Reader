@@ -53,6 +53,12 @@ OLED themes), integrated with the Android sharesheet.
   opened in sync with the reader's current position.
 - Keeps the screen awake while actively playing and saves the reading
   position on pause, app-background, or navigating away.
+- **Read aloud**: Android text-to-speech speaks the text while it flashes,
+  and the flashed word follows the voice (speech rate tracks the WPM
+  setting). Headphones button in the reader toolbar, or Settings → Reading.
+- Every library card has a ⋮ menu: **Remove from library** for a book (the
+  file itself is never touched), **Delete** for an article or pasted text,
+  as in the KDE app; rows also swipe away. Both are undoable.
 
 ## Project layout
 

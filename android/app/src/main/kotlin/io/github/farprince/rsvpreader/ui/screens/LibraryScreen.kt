@@ -1,42 +1,60 @@
 package io.github.farprince.rsvpreader.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.Notes
+import androidx.compose.material.icons.filled.AutoStories
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlaylistRemove
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,19 +63,46 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.farprince.rsvpreader.engine.ReadingSession
 import io.github.farprince.rsvpreader.engine.ResumeEstimate
+import io.github.farprince.rsvpreader.engine.chaptersFromJson
 import io.github.farprince.rsvpreader.ui.MainViewModel
+import io.github.farprince.rsvpreader.ui.components.ExpressiveIconButton
+import io.github.farprince.rsvpreader.ui.components.FabMenu
+import io.github.farprince.rsvpreader.ui.components.FabMenuItem
+import io.github.farprince.rsvpreader.ui.components.KindTile
+import io.github.farprince.rsvpreader.ui.components.SegmentedProgress
+import io.github.farprince.rsvpreader.ui.components.SourceKind
+import io.github.farprince.rsvpreader.ui.components.WavyProgress
+import io.github.farprince.rsvpreader.ui.components.kind
+import io.github.farprince.rsvpreader.ui.components.segmentShape
+import io.github.farprince.rsvpreader.ui.theme.Corners
 import io.github.farprince.rsvpreader.ui.theme.ExpressiveMotion
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+private enum class Filter(val label: String, val kind: SourceKind?) {
+    ALL("All", null), BOOKS("Books", SourceKind.BOOK), ARTICLES("Articles", SourceKind.ARTICLE), TEXT("Text", SourceKind.TEXT)
+}
+
+/**
+ * The library: a large title, a "Continue reading" card for the last thing read, filter chips and a connected list
+ * of everything else. A row swipes away (or its ⋮ menu removes it), with Undo. The FAB opens a menu: read a link, paste text, open a
+ * file.
+ */
 @Composable
 fun LibraryScreen(
     viewModel: MainViewModel,
@@ -67,13 +112,12 @@ fun LibraryScreen(
     val sessions by viewModel.library.collectAsState()
     val estimates by viewModel.libraryEstimates.collectAsState()
     val ui by viewModel.uiState.collectAsState()
-    val clipboard = LocalClipboardManager.current
-    var showPasteDialog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
+    var fabOpen by remember { mutableStateOf(false) }
+    var inputSheet by remember { mutableStateOf<String?>(null) } // "link" | "text"
 
-    // Surfaces a failed share/URL ingest (e.g. a share-from-Chrome that couldn't be
-    // fetched) -- nothing navigates away from the Library in that case, so this is
-    // the only place the user would ever see it.
+    // A failed share/URL ingest never leaves the library, so this is where it shows.
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(ui.loadError) {
         val message = ui.loadError ?: return@LaunchedEffect
@@ -81,142 +125,254 @@ fun LibraryScreen(
         viewModel.clearLoadError()
     }
 
-    val openFileLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri ->
+    val openFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             viewModel.ingestUri(uri)
             onOpenReader()
         }
     }
-    val openFileMimeTypes = remember {
-        arrayOf(
-            "application/epub+zip",
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            "text/*",
-        )
+    val mimeTypes = remember {
+        arrayOf("application/epub+zip", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/*")
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("RSVP Reader") },
-                actions = {
-                    IconButton(onClick = { openFileLauncher.launch(openFileMimeTypes) }) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.InsertDriveFile,
-                            contentDescription = "Open a file",
-                        )
-                    }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Default.Settings, contentDescription = "Settings")
-                    }
-                },
+    // As in the KDE app: a book is only removed from the library (its file is never touched); an article or
+    // pasted text is deleted, since the library holds the only copy. Both are undoable.
+    fun delete(session: ReadingSession) {
+        viewModel.deleteSession(session)
+        val title = if (session.title.length > 40) session.title.take(40) + "…" else session.title
+        scope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val r = snackbarHostState.showSnackbar(
+                message = if (session.kind() == SourceKind.BOOK) "Removed “$title” from the library" else "Deleted “$title”",
+                actionLabel = "Undo",
+                duration = SnackbarDuration.Short,
             )
-        },
-        floatingActionButton = {
-            FloatingActionButton(onClick = { showPasteDialog = true }) {
-                Icon(Icons.Default.ContentPaste, contentDescription = "Paste or type text")
-            }
-        },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-    ) { padding ->
-        if (sessions.isEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .padding(32.dp),
-            ) {
-                Text(
-                    "Share an article into RSVP Reader from your browser, select text " +
-                        "anywhere and choose “RSVP Reader”, open an EPUB or Word file with " +
-                        "the file button above, or tap the paste button below.",
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(sessions, key = { it.id }) { session ->
-                    LibraryRow(
-                        session = session,
-                        estimate = estimates[session.id],
-                        modifier = Modifier.animateItem(placementSpec = ExpressiveMotion.defaultSpatialSpec()),
-                        onClick = {
-                            viewModel.openSession(session)
-                            onOpenReader()
-                        },
-                        onDelete = {
-                            viewModel.deleteSession(session)
-                            scope.launch {
-                                val result = snackbarHostState.showSnackbar(
-                                    message = "Removed “${session.title}”",
-                                    actionLabel = "Undo",
-                                    duration = SnackbarDuration.Short,
-                                )
-                                if (result == SnackbarResult.ActionPerformed) {
-                                    viewModel.restoreSession(session)
-                                }
-                            }
-                        },
-                    )
-                }
-            }
+            if (r == SnackbarResult.ActionPerformed) viewModel.restoreSession(session)
         }
     }
 
-    if (showPasteDialog) {
-        var text by remember { mutableStateOf(clipboard.getText()?.text.orEmpty()) }
-        AlertDialog(
-            onDismissRequest = { showPasteDialog = false },
-            title = { Text("Read text") },
-            text = {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 5,
-                    maxLines = 10,
-                    placeholder = { Text("Paste a link or some text…") },
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    showPasteDialog = false
-                    if (text.isNotBlank()) {
-                        viewModel.ingestSharedText(text)
-                        onOpenReader()
+    // The hero is the session open most recently in the reader, else the newest.
+    val hero = sessions.firstOrNull { it.id == ui.sessionId } ?: sessions.firstOrNull()
+    val rest = sessions.filter { it.id != hero?.id }
+    val shown = rest.filter { filter.kind == null || it.kind() == filter.kind }
+    val counts = Filter.entries.associateWith { f -> sessions.count { f.kind == null || it.kind() == f.kind } }
+
+    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            item(key = "title") {
+                Row(
+                    modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(top = 24.dp, bottom = 16.dp, start = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Library", style = MaterialTheme.typography.displaySmall)
+                        Text(
+                            if (sessions.isEmpty()) "Nothing here yet" else "${sessions.size} ${if (sessions.size == 1) "item" else "items"}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                }) { Text("Start reading") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showPasteDialog = false }) { Text("Cancel") }
+                    ExpressiveIconButton(Icons.Default.Settings, "Settings", onOpenSettings, tonal = true)
+                }
+            }
+            if (sessions.isEmpty()) {
+                item(key = "empty") {
+                    EmptyLibrary(
+                        onPaste = { inputSheet = "text" },
+                        onOpenFile = { openFileLauncher.launch(mimeTypes) },
+                    )
+                }
+            }
+            if (hero != null) {
+                item(key = "hero") {
+                    ContinueCard(
+                        session = hero,
+                        estimate = estimates[hero.id],
+                        playing = ui.isPlaying,
+                        onResume = { viewModel.openSession(hero); onOpenReader() },
+                        onDelete = { delete(hero) },
+                        modifier = Modifier.animateItem(placementSpec = ExpressiveMotion.defaultSpatialSpec()).padding(bottom = 16.dp),
+                    )
+                }
+            }
+            if (rest.isNotEmpty()) {
+                item(key = "chips") {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(bottom = 12.dp),
+                    ) {
+                        items(Filter.entries.filter { it == Filter.ALL || (counts[it] ?: 0) > 0 }) { f ->
+                            FilterChip(
+                                selected = filter == f,
+                                onClick = { filter = f },
+                                label = { Text("${f.label}  ${counts[f]}") },
+                                shape = if (filter == f) CircleShape else RoundedCornerShape(Corners.sm),
+                            )
+                        }
+                    }
+                }
+            }
+            itemsIndexed(shown, key = { _, s -> s.id }) { i, session ->
+                LibraryRow(
+                    session = session,
+                    estimate = estimates[session.id],
+                    shape = segmentShape(i, shown.size),
+                    onClick = { viewModel.openSession(session); onOpenReader() },
+                    onDelete = { delete(session) },
+                    modifier = Modifier.animateItem(placementSpec = ExpressiveMotion.defaultSpatialSpec()),
+                )
+            }
+        }
+
+        // scrim behind the open FAB menu
+        if (fabOpen) {
+            Surface(
+                onClick = { fabOpen = false },
+                color = Color.Black.copy(alpha = 0.32f),
+                modifier = Modifier.fillMaxSize(),
+            ) {}
+        }
+        FabMenu(
+            expanded = fabOpen,
+            onExpandedChange = { fabOpen = it },
+            items = listOf(
+                FabMenuItem(Icons.Default.Link, "Read a link") { inputSheet = "link" },
+                FabMenuItem(Icons.Default.ContentPaste, "Paste text") { inputSheet = "text" },
+                FabMenuItem(Icons.Default.FileOpen, "Open a file") { openFileLauncher.launch(mimeTypes) },
+            ),
+            modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(16.dp),
+        )
+        SnackbarHost(
+            snackbarHostState,
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 88.dp),
+        )
+    }
+
+    inputSheet?.let { mode ->
+        InputSheet(
+            link = mode == "link",
+            onDismiss = { inputSheet = null },
+            onRead = { text ->
+                inputSheet = null
+                viewModel.ingestSharedText(text)
+                onOpenReader()
             },
         )
     }
 }
 
+@Composable
+private fun ContinueCard(
+    session: ReadingSession,
+    estimate: ResumeEstimate?,
+    playing: Boolean,
+    onResume: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val read = if (estimate != null && estimate.totalWords > 0) 1f - estimate.wordsRemaining.toFloat() / estimate.totalWords else 0f
+    val chapter = remember(session.chaptersJson, estimate) {
+        if (estimate == null) "" else {
+            val at = estimate.totalWords - estimate.wordsRemaining
+            chaptersFromJson(session.chaptersJson).lastOrNull { it.startWord <= at }?.title.orEmpty()
+        }
+    }
+    Surface(
+        onClick = onResume,
+        shape = RoundedCornerShape(Corners.xl),
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(24.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    shape = RoundedCornerShape(Corners.lg),
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(56.dp).rotate(-4f),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            when (session.kind()) {
+                                SourceKind.BOOK -> Icons.AutoMirrored.Filled.MenuBook
+                                SourceKind.ARTICLE -> Icons.Default.AutoStories
+                                SourceKind.TEXT -> Icons.AutoMirrored.Filled.Notes
+                            },
+                            contentDescription = null,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(16.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("CONTINUE READING", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(bottom = 2.dp))
+                    Text(session.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                RowMenu(session, onDelete = onDelete, modifier = Modifier.padding(start = 4.dp))
+            }
+            Text(
+                listOf(chapter, "${(read * 100).roundToInt()}% read", estimate?.let { "${formatDuration(it.remainingMillis / 1000)} left" }.orEmpty())
+                    .filter { it.isNotEmpty() }.joinToString("  ·  "),
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+            Row(modifier = Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                WavyProgress(progress = read, playing = true, travel = playing, modifier = Modifier.weight(1f))
+                Spacer(Modifier.width(16.dp))
+                Button(onClick = onResume, shape = CircleShape) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Resume")
+                }
+            }
+        }
+    }
+}
+
 /**
- * Swipe either direction to delete (backed by [onDelete]'s own optimistic-delete + Undo
- * snackbar); the trailing trash button does the same thing outright, for anyone who
- * wouldn't otherwise discover the gesture.
+ * A card's ⋮ menu: "Remove from library" for a book (the file stays where it is) or "Delete" for an article or
+ * pasted text -- the same split as the KDE app.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RowMenu(session: ReadingSession, onDelete: () -> Unit, modifier: Modifier = Modifier) {
+    var open by remember { mutableStateOf(false) }
+    val book = session.kind() == SourceKind.BOOK
+    Box(modifier = modifier) {
+        ExpressiveIconButton(Icons.Default.MoreVert, "More for “${session.title}”", { open = true }, size = 44.dp, toggled = open)
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, shape = RoundedCornerShape(Corners.lg)) {
+            DropdownMenuItem(
+                text = { Text(if (book) "Remove from library" else "Delete", color = MaterialTheme.colorScheme.error) },
+                leadingIcon = {
+                    Icon(
+                        if (book) Icons.Default.PlaylistRemove else Icons.Default.Delete,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                    )
+                },
+                onClick = { open = false; onDelete() },
+            )
+        }
+    }
+}
+
+/** Swipe either way to remove (with Undo); the ⋮ menu does the same for anyone who doesn't swipe. */
 @Composable
 private fun LibraryRow(
     session: ReadingSession,
     estimate: ResumeEstimate?,
+    shape: androidx.compose.ui.graphics.Shape,
     onClick: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val dismissState = rememberSwipeToDismissBoxState()
+    val read = if (estimate != null && estimate.totalWords > 0) 1f - estimate.wordsRemaining.toFloat() / estimate.totalWords else 0f
     SwipeToDismissBox(
         state = dismissState,
         modifier = modifier,
@@ -225,47 +381,114 @@ private fun LibraryRow(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(shape)
                     .background(MaterialTheme.colorScheme.errorContainer)
-                    .padding(horizontal = 20.dp),
-                contentAlignment = if (dismissState.dismissDirection == SwipeToDismissBoxValue.StartToEnd) {
-                    Alignment.CenterStart
-                } else {
-                    Alignment.CenterEnd
-                },
+                    .padding(horizontal = 24.dp),
+                contentAlignment = if (dismissState.dismissDirection == SwipeToDismissBoxValue.StartToEnd) Alignment.CenterStart else Alignment.CenterEnd,
             ) {
-                Icon(
-                    Icons.Default.Delete,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onErrorContainer,
-                )
+                Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
             }
         },
     ) {
-        ElevatedCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
+        Surface(onClick = onClick, shape = shape, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+            Row(modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                KindTile(session.kind())
+                Spacer(Modifier.width(16.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(session.title, style = MaterialTheme.typography.titleMedium)
-                    Text(progressLabel(estimate), style = MaterialTheme.typography.bodySmall)
+                    Text(session.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        if (estimate == null) "" else if (read >= 0.995f) "Finished"
+                        else "${formatDuration(estimate.remainingMillis / 1000)} left · ${(read * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    SegmentedProgress(read, Modifier.fillMaxWidth().padding(top = 8.dp), height = 4.dp)
                 }
-                IconButton(onClick = onDelete) {
-                    Icon(Icons.Default.Delete, contentDescription = "Delete")
-                }
+                RowMenu(session, onDelete = onDelete)
             }
         }
     }
 }
 
-/**
- * "h:mm:ss (P%)" -- time left to finish the book and the percentage of it
- * still unread, exactly as the reader's footer will show it on reopening
- * ([estimate] comes from [MainViewModel.libraryEstimates]). Blank until that
- * first background computation lands.
- */
-private fun progressLabel(estimate: ResumeEstimate?): String =
-    if (estimate == null) "" else "${formatDuration(estimate.remainingMillis / 1000)} (${estimate.percentLeft}%)"
+@Composable
+private fun EmptyLibrary(onPaste: () -> Unit, onOpenFile: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 48.dp, start = 16.dp, end = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Surface(
+            shape = RoundedCornerShape(Corners.xxl),
+            color = MaterialTheme.colorScheme.tertiaryContainer,
+            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            modifier = Modifier.size(112.dp).rotate(8f),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.AutoStories, contentDescription = null, modifier = Modifier.size(56.dp).rotate(-8f))
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+        Text("Nothing to read yet", style = MaterialTheme.typography.titleLarge)
+        Text(
+            "Share an article from your browser, select text anywhere and choose “RSVP Reader”, or use the + button.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        Row(modifier = Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.material3.FilledTonalButton(onClick = onPaste) { Text("Paste text") }
+            androidx.compose.material3.OutlinedButton(onClick = onOpenFile) { Text("Open a file") }
+        }
+    }
+}
+
+/** A bottom sheet with one field, for a link or pasted text; it starts with whatever is on the clipboard. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun InputSheet(link: Boolean, onDismiss: () -> Unit, onRead: (String) -> Unit) {
+    val clipboard = LocalClipboardManager.current
+    var text by remember { mutableStateOf(clipboard.getText()?.text.orEmpty()) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(topStart = Corners.xl, topEnd = Corners.xl),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp).imePadding()) {
+            Text(if (link) "Read a link" else "Paste text", style = MaterialTheme.typography.headlineSmall)
+            Text(
+                if (link) "A web article: RSVP Reader pulls out the text." else "Anything you want to read fast.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),
+            )
+            TextField(
+                value = text,
+                onValueChange = { text = it },
+                placeholder = { Text(if (link) "https://…" else "Paste or type text…") },
+                singleLine = link,
+                minLines = if (link) 1 else 5,
+                maxLines = if (link) 1 else 10,
+                shape = RoundedCornerShape(Corners.lg),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                ),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+            )
+            Row(modifier = Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.End) {
+                androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel") }
+                Spacer(Modifier.width(8.dp))
+                Button(onClick = { if (text.isNotBlank()) onRead(text) }, enabled = text.isNotBlank(), shape = CircleShape) {
+                    Icon(Icons.Default.AutoStories, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Read")
+                }
+            }
+        }
+    }
+}

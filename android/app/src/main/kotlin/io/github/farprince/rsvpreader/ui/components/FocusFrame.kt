@@ -4,60 +4,51 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Spritz/Reedy-style reading guides drawn behind the flashed word: a horizontal
- * rule above and below the word, a short tick at the pivot column bridging the
- * gap, and a thin full-width progress bar below the lower rule. Purely
- * decorative — no input handling, so taps fall through to the play/pause area
- * beneath it. Compose analog of `kde/qml/FocusFrame.qml`.
+ * Spritz/Reedy-style reading guides drawn behind the flashed word: a rule above and below the word and a rounded
+ * tick at the pivot column on each, in [accentColor]. Optionally a thin progress bar under the lower rule (the
+ * Settings preview uses it; the reader has its own wavy progress). Purely decorative -- taps fall through. Compose
+ * analog of `kde/qml/FocusFrame.qml`.
  */
 @Composable
 fun FocusFrame(
     pivotColumnX: Float,
     wordCenterY: Float,
     wordHeightPx: Float,
-    progress: Float,
     lineColor: Color,
     accentColor: Color,
     modifier: Modifier = Modifier,
-    ruleGapPadding: Dp = 16.dp,
+    progress: Float? = null,
+    ruleGapPadding: Dp = 14.dp,
 ) {
     Canvas(modifier = modifier.fillMaxSize()) {
-        val ruleColor = lineColor.copy(alpha = 0.45f)
-        val trackColor = lineColor.copy(alpha = 0.20f)
-
         val gap = wordHeightPx + ruleGapPadding.toPx() * 2
         val topY = wordCenterY - gap / 2f
         val bottomY = wordCenterY + gap / 2f
-        val tickLen = 12.dp.toPx()
+        val rule = 2.dp.toPx()
+        val tickW = 4.dp.toPx()
+        val tickLen = 14.dp.toPx()
 
-        // Upper / lower rules.
-        drawLine(ruleColor, Offset(0f, topY), Offset(size.width, topY), strokeWidth = 1.dp.toPx())
-        drawLine(ruleColor, Offset(0f, bottomY), Offset(size.width, bottomY), strokeWidth = 1.dp.toPx())
+        drawRoundRect(lineColor, Offset(0f, topY), Size(size.width, rule), CornerRadius(rule / 2))
+        drawRoundRect(lineColor, Offset(0f, bottomY - rule), Size(size.width, rule), CornerRadius(rule / 2))
+        drawRoundRect(accentColor, Offset(pivotColumnX - tickW / 2, topY), Size(tickW, tickLen), CornerRadius(tickW / 2))
+        drawRoundRect(accentColor, Offset(pivotColumnX - tickW / 2, bottomY - tickLen), Size(tickW, tickLen), CornerRadius(tickW / 2))
 
-        // Pivot tick: short inward stubs from each rule, leaving the word clear.
-        drawLine(accentColor, Offset(pivotColumnX, topY), Offset(pivotColumnX, topY + tickLen), strokeWidth = 2.dp.toPx())
-        drawLine(accentColor, Offset(pivotColumnX, bottomY - tickLen), Offset(pivotColumnX, bottomY), strokeWidth = 2.dp.toPx())
-
-        // Progress bar directly below the lower rule (track + fill).
-        val barY = bottomY + ruleGapPadding.toPx()
-        val barHeight = 4.dp.toPx()
-        drawRoundRect(
-            color = trackColor,
-            topLeft = Offset(0f, barY),
-            size = androidx.compose.ui.geometry.Size(size.width, barHeight),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(barHeight / 2f),
-        )
-        drawRoundRect(
-            color = accentColor,
-            topLeft = Offset(0f, barY),
-            size = androidx.compose.ui.geometry.Size(size.width * progress.coerceIn(0f, 1f), barHeight),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(barHeight / 2f),
-        )
+        if (progress != null) {
+            val barY = bottomY + 16.dp.toPx()
+            val h = 4.dp.toPx()
+            val f = progress.coerceIn(0f, 1f)
+            val gapPx = 3.dp.toPx()
+            drawRoundRect(accentColor, Offset(0f, barY), Size((size.width * f - gapPx).coerceAtLeast(0f), h), CornerRadius(h / 2))
+            val x = size.width * f + gapPx
+            drawRoundRect(accentColor.copy(alpha = 0.24f), Offset(x, barY), Size((size.width - x).coerceAtLeast(0f), h), CornerRadius(h / 2))
+        }
     }
 }

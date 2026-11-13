@@ -1,11 +1,11 @@
 import QtQuick
-import org.kde.kirigami as Kirigami
+import M3E
 
 /*
- * Spritz/Reedy-style reading guides drawn behind the flashed word: a horizontal
- * rule above and below the word, a short tick at the pivot column, and a thin
- * full-width progress bar below the lower rule. Purely decorative -- no input
- * handling, so taps fall through to the play/pause MouseArea beneath it.
+ * Spritz/Reedy-style reading guides drawn behind the flashed word: a rule above and below the word and a rounded
+ * tick at the pivot column on each, in the scheme's primary. Optionally a thin progress bar under the lower rule
+ * (the Settings preview uses it; the reader has its own wavy progress bar). Purely decorative -- no input handling,
+ * so taps fall through to the play/pause area beneath it.
  */
 Item {
     id: root
@@ -15,70 +15,56 @@ Item {
     // y of the word's vertical centre, in this item's coordinates.
     property real wordCenterY: height / 2
     // intrinsic height of the flashed word; the rules sit just outside it.
-    property real wordHeight: Kirigami.Units.gridUnit * 2
+    property real wordHeight: 48
+    property bool showProgress: false
     // playback fraction 0..1 for the progress bar.
     property real progress: 0
-    // Colours (themed by the reader; default to the Kirigami palette).
-    property color lineColor: Kirigami.Theme.textColor
-    property color accentColor: Kirigami.Theme.highlightColor
+    property color lineColor: Theme.scheme.outlineVariant
+    property color accentColor: Theme.scheme.primary
 
-    readonly property real _gap: wordHeight + Kirigami.Units.largeSpacing * 2
+    readonly property real _gap: wordHeight + 28
     readonly property real _topY: wordCenterY - _gap / 2
     readonly property real _bottomY: wordCenterY + _gap / 2
-    // Colour with baked-in alpha -- setting `opacity` on an Item dims its
-    // children too, which is what hid the old progress fill.
-    readonly property color _ruleColor: Qt.rgba(lineColor.r, lineColor.g, lineColor.b, 0.45)
-    readonly property color _trackColor: Qt.rgba(lineColor.r, lineColor.g, lineColor.b, 0.2)
 
-    Rectangle {
-        x: 0
-        width: parent.width
-        y: root._topY
-        height: 1
-        color: root._ruleColor
-    }
+    Rectangle { x: 0; width: parent.width; y: root._topY; height: 2; radius: 1; color: root.lineColor }
+    Rectangle { x: 0; width: parent.width; y: root._bottomY - 2; height: 2; radius: 1; color: root.lineColor }
 
-    Rectangle {
-        x: 0
-        width: parent.width
-        y: root._bottomY
-        height: 1
-        color: root._ruleColor
-    }
-
-    // Pivot tick: short stubs pointing inward from each rule, leaving the word
-    // itself unobstructed.
+    // Pivot ticks: short rounded stubs pointing inward from each rule, leaving the word itself clear.
     Rectangle {
         x: root.pivotX - width / 2
         y: root._topY
-        width: 2
-        height: Kirigami.Units.smallSpacing * 3
+        width: 4
+        height: 14
+        radius: 2
         color: root.accentColor
     }
     Rectangle {
         x: root.pivotX - width / 2
         y: root._bottomY - height
-        width: 2
-        height: Kirigami.Units.smallSpacing * 3
+        width: 4
+        height: 14
+        radius: 2
         color: root.accentColor
     }
 
-    // Progress bar directly below the lower rule (track + fill as siblings).
-    Rectangle {
-        id: progressTrack
+    Item {
+        visible: root.showProgress
         x: 0
+        y: root._bottomY + 16
         width: parent.width
-        y: root._bottomY + Kirigami.Units.largeSpacing
         height: 4
-        radius: 2
-        color: root._trackColor
-    }
-    Rectangle {
-        x: 0
-        y: progressTrack.y
-        height: progressTrack.height
-        radius: progressTrack.radius
-        width: progressTrack.width * Math.max(0, Math.min(1, root.progress))
-        color: root.accentColor
+        Rectangle {
+            width: Math.max(0, parent.width * Math.max(0, Math.min(1, root.progress)) - 3)
+            height: parent.height
+            radius: 2
+            color: root.accentColor
+        }
+        Rectangle {
+            x: parent.width * Math.max(0, Math.min(1, root.progress)) + 3
+            width: Math.max(0, parent.width - x)
+            height: parent.height
+            radius: 2
+            color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.24)
+        }
     }
 }

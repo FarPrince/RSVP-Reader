@@ -84,8 +84,13 @@ void RsvpEngine::play()
 
 void RsvpEngine::pause()
 {
-    m_isPlaying = false;
     m_timer.stop();
+    // Only a real play -> pause transition is a change: Main.qml saves the reading position on playingChanged, and
+    // a spurious emit from a seek on a freshly loaded document used to save position 0 over the row's real one.
+    if (!m_isPlaying) {
+        return;
+    }
+    m_isPlaying = false;
     emit playingChanged();
 }
 
@@ -184,13 +189,15 @@ void RsvpEngine::skipToPreviousParagraph()
 
 void RsvpEngine::seekTo(int index)
 {
-    pause();
+    // Move first, then stop: anything listening for the pause (the position save) sees where we landed.
+    m_timer.stop();
     if (m_chunks.isEmpty()) {
         m_currentIndex = 0;
     } else {
         m_currentIndex = std::clamp(index, 0, static_cast<int>(m_chunks.size()) - 1);
     }
     emit chunkChanged();
+    pause();
 }
 
 int RsvpEngine::chunkIndexForWord(int wordIndex) const
@@ -262,7 +269,7 @@ QVariantMap RsvpEngine::estimateResume(const QString &text, int lastChunkIndex,
     scratch.m_settings = m_settings;
     // Mirrors LibraryPage.qml's row click: resume where we left off, or --
     // never read yet -- start at the first real chapter.
-    if (lastChunkIndex > 0) {
+    if (lastChunkIndex > 0 || lastCharOffset > 0) {
         scratch.loadDocument(text, {}, 0);
         scratch.seekToSavedPosition(lastCharOffset, lastChunkIndex);
     } else {

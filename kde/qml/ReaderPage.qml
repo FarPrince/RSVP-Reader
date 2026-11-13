@@ -1,265 +1,479 @@
+pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls as Controls
 import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
+import M3E
+import "Format.js" as Fmt
 
-Kirigami.Page {
+// The reader. Two views of the same position: Flash (RSVP, one chunk at a time) and Page (the whole text, with
+// find). A Contents panel slides in from the left; a floating toolbar holds the transport and the speed; the wavy
+// progress bar under the word shows chapter ticks and can be dragged to seek. Focus mode hides everything but the
+// word, and brings the controls back while the pointer moves.
+Item {
     id: page
-    title: "Reading"
-    // The reader takes whatever width the library/settings columns leave.
-    Kirigami.ColumnView.fillWidth: true
+    readonly property var cs: Theme.scheme
+    readonly property var win: page.Window.window
 
-    // --- Theme -----------------------------------------------------------------
-    // "system" follows Plasma (colours come from the un-overridden window root);
-    // any other name forces a palette. The reading surfaces take these colours
-    // *directly* -- no Kirigami.Theme override on the page, which kept breaking
-    // the transport-button icons under some colour schemes.
-    readonly property bool _forcedTheme: settingsStore.themeName !== "system"
-    ThemePalette {
-        id: readerPalette
-        themeName: settingsStore.themeName
+    // "flash" | "page"
+    property string viewMode: "flash"
+    property bool contentsOpen: false
+    readonly property bool focusMode: win ? win.focusMode : false
+    readonly property bool typing: docView.typing
+
+    // In focus mode the controls fade out while playing and come back on pointer movement.
+    property bool chromeAwake: true
+    readonly property bool showChrome: !focusMode || chromeAwake || !rsvpEngine.isPlaying
+    Timer { id: sleepTimer; interval: 2500; onTriggered: page.chromeAwake = false }
+    function wake() { page.chromeAwake = true; sleepTimer.restart() }
+    onFocusModeChanged: { if (focusMode) wake(); else page.chromeAwake = true }
+
+    // index into rsvpEngine.chapters of the progress-bar mark under the pointer, or -1
+    property int hoveredChapter: -1
+    readonly property string chapterTitle: {
+        const ch = rsvpEngine.chapters
+        const ci = rsvpEngine.currentChapter
+        return ci >= 0 && ci < ch.length ? ch[ci].title : ""
     }
-    readonly property color _bgColor: _forcedTheme
-        ? readerPalette.backgroundColor : applicationWindow().systemBackgroundColor
-    readonly property color _fgColor: _forcedTheme
-        ? readerPalette.textColor : applicationWindow().systemTextColor
-    readonly property color _accentColor: settingsStore.accentColor.length > 0
-        ? settingsStore.accentColor
-        : (_forcedTheme ? readerPalette.highlightColor : applicationWindow().systemHighlightColor)
 
-    // --- Focus mode: reading pane only, full screen ---------------------------
-    property bool focusMode: false
-    function _enterFocusMode() {
-        const w = applicationWindow();
-        page.focusMode = true;
-        // Show a single column and make sure it's the reader.
-        try {
-            w.pageStack.columnView.columnResizeMode = Kirigami.ColumnView.SingleColumn;
-        } catch (e) {}
-        for (let i = w.pageStack.depth - 1; i >= 0; --i) {
-            const it = w.pageStack.get(i);
-            if (it && it.objectName === "readerPage") { w.pageStack.currentIndex = i; break; }
+    function testFind(q) { docView.testFind(q) }
+    function setWpm(v) { rsvpEngine.wordsPerMinute = Math.max(60, Math.min(1500, Math.round(v))) }
+    function readFrom(charOffset) {
+        rsvpEngine.seekToCharOffset(charOffset)
+        page.viewMode = "flash"
+    }
+
+    // ── keyboard (only while this page is up and no field has the keys) ──
+    readonly property bool keysOn: visible && !typing
+    Shortcut { enabled: page.keysOn; sequence: "Space"; onActivated: rsvpEngine.togglePlayPause() }
+    Shortcut { enabled: page.keysOn; sequence: "Left"; onActivated: rsvpEngine.skipToPreviousSentence() }
+    Shortcut { enabled: page.keysOn; sequence: "Right"; onActivated: rsvpEngine.skipToNextSentence() }
+    Shortcut { enabled: page.keysOn; sequence: "Shift+Left"; onActivated: rsvpEngine.skipToPreviousParagraph() }
+    Shortcut { enabled: page.keysOn; sequence: "Shift+Right"; onActivated: rsvpEngine.skipToNextParagraph() }
+    Shortcut { enabled: page.keysOn; sequence: "Up"; onActivated: page.setWpm(rsvpEngine.wordsPerMinute + 25) }
+    Shortcut { enabled: page.keysOn; sequence: "Down"; onActivated: page.setWpm(rsvpEngine.wordsPerMinute - 25) }
+    Shortcut { enabled: page.keysOn; sequence: "Home"; onActivated: rsvpEngine.restart() }
+    Shortcut { enabled: page.visible; sequence: "F"; onActivated: if (!page.typing && page.win) page.win.setFocusMode(!page.focusMode) }
+    Shortcut { enabled: page.visible; sequence: "Ctrl+F"; onActivated: { page.viewMode = "page"; docView.focusFind() } }
+    Shortcut { enabled: page.visible && rsvpEngine.chapters.length > 0; sequence: "C"; onActivated: if (!page.typing) page.contentsOpen = !page.contentsOpen }
+
+    Rectangle { anchors.fill: parent; color: page.cs.surface }
+
+    HoverHandler {
+        enabled: page.focusMode
+        onPointChanged: page.wake()
+    }
+
+    // ── top bar ──
+    Item {
+        id: topBar
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.leftMargin: 8
+        anchors.rightMargin: 24
+        y: page.focusMode ? -height : 12
+        height: 64
+        opacity: page.focusMode ? 0 : 1
+        visible: opacity > 0
+        Behavior on y { NumberAnimation { duration: Theme.spatial; easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation { duration: Theme.effects } }
+
+        RowLayout {
+            anchors.fill: parent
+            spacing: 12
+            IconButton {
+                icon: Icons.toc
+                tip: page.contentsOpen ? "Hide contents (C)" : "Contents (C)"
+                toggled: page.contentsOpen
+                visible: rsvpEngine.chapters.length > 0
+                onClicked: page.contentsOpen = !page.contentsOpen
+                w: 48; h: 48
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 0
+                Text {
+                    Layout.fillWidth: true
+                    text: page.win ? page.win.currentTitle : ""
+                    color: page.cs.fgSurface
+                    font.pixelSize: Theme.titleLarge
+                    font.weight: Font.Bold
+                    elide: Text.ElideRight
+                }
+                Text {
+                    Layout.fillWidth: true
+                    visible: text.length > 0
+                    text: page.chapterTitle
+                    color: page.cs.fgSurfaceVariant
+                    font.pixelSize: Theme.body
+                    elide: Text.ElideRight
+                }
+            }
+            ConnectedButtonGroup {
+                h: 40
+                selected: page.viewMode
+                segments: [
+                    { value: "flash", label: "Flash", icon: Icons.speed },
+                    { value: "page", label: "Page", icon: Icons.subject }
+                ]
+                onChanged: (v) => page.viewMode = v
+            }
+            IconButton {
+                icon: Icons.fullscreen
+                tip: "Focus mode (F)"
+                onClicked: page.win.setFocusMode(true)
+                w: 48; h: 48
+            }
         }
-        w.enterFocusWindow(); // snapshots the window state, then goes fullscreen
-    }
-    function _exitFocusMode() {
-        const w = applicationWindow();
-        page.focusMode = false;
-        try {
-            w.pageStack.columnView.columnResizeMode = Kirigami.ColumnView.FixedColumns;
-        } catch (e) {}
-        w.exitFocusWindow(); // restores the exact pre-focus size / maximized state
     }
 
-    actions: [
-        Kirigami.Action {
-            icon.name: "view-table-of-contents-ltr"
-            text: "Chapters"
-            visible: rsvpEngine.chapters.length > 0
-            onTriggered: applicationWindow().openChapters()
-        },
-        Kirigami.Action {
-            icon.name: "view-list-text"
-            text: "Normal view"
-            onTriggered: applicationWindow().openDocumentView()
-        },
-        Kirigami.Action {
-            icon.name: page.focusMode ? "view-restore" : "view-fullscreen"
-            text: page.focusMode ? "Exit focus mode" : "Focus mode"
-            onTriggered: page.focusMode ? page._exitFocusMode() : page._enterFocusMode()
-        },
-        Kirigami.Action {
-            icon.name: "settings-configure"
-            text: "Settings"
-            onTriggered: applicationWindow().openSettings()
+    // ── body: contents panel + the view ──
+    Item {
+        id: body
+        anchors.top: topBar.bottom
+        anchors.topMargin: page.focusMode ? -64 : 8
+        anchors.bottom: bottomArea.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        Behavior on anchors.topMargin { NumberAnimation { duration: Theme.spatial; easing.type: Easing.OutCubic } }
+
+        ContentsPanel {
+            id: contents
+            readonly property bool shown: page.contentsOpen && !page.focusMode && rsvpEngine.chapters.length > 0
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 8
+            x: shown ? 12 : -width - 12
+            width: 340
+            opacity: shown ? 1 : 0
+            visible: opacity > 0.01
+            Behavior on x { NumberAnimation { duration: Theme.spatial; easing.type: Easing.OutBack; easing.overshoot: Theme.overshoot } }
+            Behavior on opacity { NumberAnimation { duration: Theme.effects } }
+            onJumped: (startWord) => { rsvpEngine.seekToWord(startWord); page.viewMode = "flash" }
+            onCloseRequested: page.contentsOpen = false
         }
-    ]
-
-    // h:mm:ss (no leading zero on hours) -- shared with LibraryPage.qml's row labels.
-    function _formatDuration(totalSeconds) {
-        const s = Math.max(0, Math.floor(totalSeconds));
-        const hours = Math.floor(s / 3600);
-        const minutes = Math.floor((s % 3600) / 60);
-        const seconds = s % 60;
-        return hours + ":" + String(minutes).padStart(2, "0") + ":" + String(seconds).padStart(2, "0");
-    }
-
-    // Thousands-grouped integer (locale-independent -- always a comma, matching
-    // the rest of the app's untranslated English UI).
-    function _formatCount(n) {
-        return Math.floor(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-    }
-
-    function _remainingLabel() {
-        return page._formatDuration(rsvpEngine.remainingMillis / 1000) + " remaining";
-    }
-
-    // Guarantee a solid fill behind the word band -- important for the OLED
-    // "black" theme, where any un-painted gap would show through.
-    Rectangle {
-        anchors.fill: parent
-        z: -1
-        color: page._bgColor
-    }
-
-    ColumnLayout {
-        anchors.fill: parent
-        spacing: Kirigami.Units.largeSpacing
 
         Item {
-            id: band
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.minimumHeight: Kirigami.Units.gridUnit * 8
-            clip: true
+            id: viewArea
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.right: parent.right
+            anchors.left: parent.left
+            anchors.leftMargin: contents.shown ? contents.width + 24 : 0
+            Behavior on anchors.leftMargin { NumberAnimation { duration: Theme.spatial; easing.type: Easing.OutCubic } }
 
-            readonly property real pivotX: width * settingsStore.pivotFraction
-            // readerVerticalFraction: 0 = word at the top, 0.5 = centred, 1 = bottom.
-            // Kept clear of the edges by half the word height plus a margin, so
-            // 0 and 1 still show the whole word.
-            readonly property real wordCenterY: {
-                const f = Math.max(0, Math.min(1, settingsStore.readerVerticalFraction));
-                const lo = wordDisplay.wordHeight / 2 + Kirigami.Units.gridUnit;
-                const hi = height - wordDisplay.wordHeight / 2 - Kirigami.Units.gridUnit;
-                return hi > lo ? lo + (hi - lo) * f : height / 2;
-            }
-
-            MouseArea {
+            // ── Flash ──
+            Item {
+                id: band
                 anchors.fill: parent
-                onClicked: rsvpEngine.togglePlayPause()
+                opacity: page.viewMode === "flash" ? 1 : 0
+                visible: opacity > 0
+                Behavior on opacity { NumberAnimation { duration: Theme.effects } }
+                clip: true
+
+                readonly property real pivotX: width * settingsStore.pivotFraction
+                // 0 = word at the top, 0.5 = centred, 1 = bottom; kept clear of the edges by half the word height
+                // plus a margin, so 0 and 1 still show the whole word.
+                readonly property real wordCenterY: {
+                    const f = Math.max(0, Math.min(1, settingsStore.readerVerticalFraction))
+                    const lo = wordDisplay.wordHeight / 2 + 24
+                    const hi = height - wordDisplay.wordHeight / 2 - 24
+                    return hi > lo ? lo + (hi - lo) * f : height / 2
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: rsvpEngine.togglePlayPause()
+                    onDoubleClicked: if (page.win) page.win.setFocusMode(!page.focusMode)
+                    cursorShape: page.focusMode && !page.showChrome ? Qt.BlankCursor : Qt.ArrowCursor
+                }
+                FocusFrame {
+                    anchors.fill: parent
+                    visible: !rsvpEngine.isFinished
+                    pivotX: band.pivotX
+                    wordCenterY: band.wordCenterY
+                    wordHeight: wordDisplay.wordHeight
+                }
+                WordDisplay {
+                    id: wordDisplay
+                    anchors.fill: parent
+                    visible: !rsvpEngine.isFinished
+                    text: rsvpEngine.currentText
+                    orpIndex: rsvpEngine.orpIndex
+                    highlightOrp: settingsStore.highlightOrp
+                    anchorFirstLetter: settingsStore.anchorFirstLetter
+                    fontFamily: settingsStore.fontFamily
+                    readerFontFamily: settingsStore.readerFontFamily
+                    fontSizePx: settingsStore.fontSizeSp
+                    pivotColumnX: band.pivotX
+                    wordCenterY: band.wordCenterY
+                    trailingText: rsvpEngine.trailingContext
+                }
+                ColumnLayout {
+                    anchors.centerIn: parent
+                    visible: rsvpEngine.isFinished
+                    spacing: 16
+                    Rectangle {
+                        Layout.alignment: Qt.AlignHCenter
+                        Layout.preferredWidth: 96; Layout.preferredHeight: 96
+                        radius: Theme.xxl
+                        color: page.cs.tertiaryContainer
+                        Icon { anchors.centerIn: parent; icon: Icons.check; size: 48; color: page.cs.fgTertiaryContainer }
+                    }
+                    Text {
+                        Layout.alignment: Qt.AlignHCenter
+                        text: "Finished"
+                        color: page.cs.fgSurface
+                        font.pixelSize: Theme.headlineMedium
+                        font.weight: Font.Bold
+                    }
+                    PillButton {
+                        Layout.alignment: Qt.AlignHCenter
+                        kind: "tonal"
+                        text: "Read again"
+                        icon: Icons.restartAlt
+                        onClicked: rsvpEngine.restart()
+                    }
+                }
             }
 
-            FocusFrame {
+            // ── Page ──
+            DocumentView {
+                id: docView
                 anchors.fill: parent
-                visible: !rsvpEngine.isFinished
-                pivotX: band.pivotX
-                wordCenterY: band.wordCenterY
-                wordHeight: wordDisplay.wordHeight
-                progress: rsvpEngine.progress
-                lineColor: page._fgColor
-                accentColor: page._accentColor
-            }
-
-            WordDisplay {
-                id: wordDisplay
-                anchors.fill: parent
-                visible: !rsvpEngine.isFinished
-                text: rsvpEngine.currentText
-                orpIndex: rsvpEngine.orpIndex
-                highlightOrp: settingsStore.highlightOrp
-                anchorFirstLetter: settingsStore.anchorFirstLetter
-                fontFamily: settingsStore.fontFamily
-                readerFontFamily: settingsStore.readerFontFamily
-                fontSizePx: settingsStore.fontSizeSp
-                pivotColumnX: band.pivotX
-                wordCenterY: band.wordCenterY
-                trailingText: rsvpEngine.trailingContext
-                textColor: page._fgColor
-                highlightColor: page._accentColor
-            }
-
-            Kirigami.Heading {
-                anchors.centerIn: parent
-                anchors.margins: Kirigami.Units.largeSpacing
-                width: parent.width - Kirigami.Units.largeSpacing * 2
-                visible: rsvpEngine.isFinished
-                text: "Finished — tap restart to read again"
-                level: 3
-                color: page._fgColor
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
+                anchors.rightMargin: 24
+                active: page.viewMode === "page" && page.visible
+                opacity: page.viewMode === "page" ? 1 : 0
+                visible: opacity > 0
+                Behavior on opacity { NumberAnimation { duration: Theme.effects } }
+                onReadFrom: (offset) => page.readFrom(offset)
             }
         }
+    }
 
-        // Chapter title (elided, left) + a tight "•" + time/words remaining stacked
-        // in two lines (right) -- keeps both numbers readable without truncating a
-        // long chapter title on a single crowded line.
+    // ── progress + toolbar ──
+    Item {
+        id: bottomArea
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: 148
+        opacity: page.showChrome ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: Theme.slowEffects } }
+
         RowLayout {
-            id: footerRow
-            // Deliberately *not* Layout.fillWidth -- that stretches the row to the
-            // full column width, which then defeats AlignHCenter below (there'd be
-            // no leftover space left to center within). Sized to its own content
-            // and centered as a block instead; the title gets an explicit max width
-            // of its own so it can still elide rather than pushing the row wider
-            // than the page.
-            Layout.alignment: Qt.AlignHCenter
-            spacing: Kirigami.Units.smallSpacing
-
-            readonly property string chapterTitle: {
-                const ch = rsvpEngine.chapters;
-                const ci = rsvpEngine.currentChapter;
-                return (ci >= 0 && ci < ch.length) ? ch[ci].title : "";
+            id: progressRow
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: 32
+            anchors.rightMargin: 32
+            y: 4
+            height: 40
+            spacing: 20
+            Text {
+                text: Math.round(rsvpEngine.progress * 100) + "%"
+                color: page.cs.fgSurfaceVariant
+                font.pixelSize: Theme.labelLarge
+                font.weight: Font.DemiBold
+                Layout.preferredWidth: 40
             }
-
-            Controls.Label {
-                Layout.maximumWidth: Kirigami.Units.gridUnit * 14
-                visible: footerRow.chapterTitle.length > 0
-                text: footerRow.chapterTitle
-                elide: Text.ElideRight
-                opacity: 0.7
-                color: page._fgColor
+            Item {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                WavySlider {
+                    id: progressBar
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    max: Math.max(1, rsvpEngine.chunkCount - 1)
+                    value: rsvpEngine.currentIndex
+                    playing: rsvpEngine.isPlaying && page.visible
+                    onReleased: (v) => rsvpEngine.seekTo(Math.round(v))
+                }
+                // chapter starts, as small marks under the track; hovering one names its chapter
+                Repeater {
+                    model: rsvpEngine.totalWords > 0 ? rsvpEngine.chapters : []
+                    delegate: Item {
+                        id: tick
+                        required property var modelData
+                        required property int index
+                        readonly property real cx: progressBar.width * modelData.startWord / rsvpEngine.totalWords
+                        visible: modelData.startWord > 0
+                        // a hover target a little wider than the mark, reaching up over the track
+                        width: 14
+                        height: 28
+                        x: cx - width / 2
+                        y: progressBar.y + progressBar.height / 2 - 10
+                        HoverHandler {
+                            id: tickHover
+                            onHoveredChanged: {
+                                if (hovered) page.hoveredChapter = tick.index
+                                else if (page.hoveredChapter === tick.index) page.hoveredChapter = -1
+                            }
+                        }
+                        Rectangle {
+                            x: (tick.width - width) / 2
+                            y: 18
+                            width: tickHover.hovered ? 4 : 2
+                            height: tickHover.hovered ? 8 : 6
+                            radius: width / 2
+                            color: tickHover.hovered ? page.cs.primary : page.cs.outline
+                            Behavior on width { NumberAnimation { duration: Theme.fastEffects } }
+                            Behavior on height { NumberAnimation { duration: Theme.fastEffects } }
+                        }
+                    }
+                }
+                // the hovered chapter's title, in a plain tooltip above its mark
+                Rectangle {
+                    id: chapterTip
+                    property int shownIndex: -1
+                    readonly property var ch: shownIndex >= 0 && shownIndex < rsvpEngine.chapters.length
+                                              ? rsvpEngine.chapters[shownIndex] : null
+                    readonly property real cx: ch && rsvpEngine.totalWords > 0
+                                               ? progressBar.width * ch.startWord / rsvpEngine.totalWords : 0
+                    Connections {
+                        target: page
+                        function onHoveredChapterChanged() { if (page.hoveredChapter >= 0) chapterTip.shownIndex = page.hoveredChapter }
+                    }
+                    z: 20
+                    width: Math.min(tipText.implicitWidth + 24, Math.max(160, parent.width))
+                    height: 32
+                    radius: Theme.xs
+                    color: page.cs.inverseSurface
+                    x: Math.max(0, Math.min(parent.width - width, cx - width / 2))
+                    y: progressBar.y + progressBar.height / 2 - 14 - height
+                    opacity: page.hoveredChapter >= 0 && !progressBar.dragging ? 1 : 0
+                    visible: opacity > 0
+                    Behavior on opacity { NumberAnimation { duration: Theme.fastEffects } }
+                    Text {
+                        id: tipText
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        verticalAlignment: Text.AlignVCenter
+                        text: chapterTip.ch ? chapterTip.ch.title : ""
+                        color: page.cs.fgInverseSurface
+                        font.pixelSize: Theme.bodySmall
+                        elide: Text.ElideRight
+                    }
+                }
             }
-            Controls.Label {
-                visible: footerRow.chapterTitle.length > 0
-                text: "•"
-                opacity: 0.7
-                color: page._fgColor
-            }
-
             ColumnLayout {
                 spacing: 0
-
-                Controls.Label {
+                Text {
                     Layout.alignment: Qt.AlignRight
-                    text: page._remainingLabel()
-                    opacity: 0.7
-                    color: page._fgColor
+                    text: Fmt.duration(rsvpEngine.remainingMillis / 1000) + " left"
+                    color: page.cs.fgSurface
+                    font.pixelSize: Theme.labelLarge
+                    font.weight: Font.DemiBold
                 }
-                Controls.Label {
+                Text {
                     Layout.alignment: Qt.AlignRight
-                    text: page._formatCount(rsvpEngine.wordsRemaining) + " words left"
-                    opacity: 0.7
-                    color: page._fgColor
+                    text: Fmt.count(rsvpEngine.wordsRemaining) + " words"
+                    color: page.cs.fgSurfaceVariant
+                    font.pixelSize: Theme.labelMedium
                 }
             }
         }
 
-        RowLayout {
-            Layout.alignment: Qt.AlignHCenter
-            spacing: Kirigami.Units.largeSpacing
+        FloatingToolbar {
+            id: toolbar
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 20
+            height: 72
+            spacing: 6
 
-            Controls.ToolButton {
-                icon.name: "media-playlist-repeat"
-                icon.color: page._fgColor
-                Controls.ToolTip.text: "Restart"
-                Controls.ToolTip.visible: hovered
+            IconButton {
+                anchors.verticalCenter: parent.verticalCenter
+                icon: Icons.restartAlt
+                tip: "Restart (Home)"
+                w: 48; h: 48
                 onClicked: rsvpEngine.restart()
             }
-            Controls.ToolButton {
-                icon.name: "media-skip-backward"
-                icon.color: page._fgColor
-                Controls.ToolTip.text: "Previous sentence (hold: previous paragraph)"
-                Controls.ToolTip.visible: hovered
-                TapHandler {
-                    onTapped: rsvpEngine.skipToPreviousSentence()
-                    onLongPressed: rsvpEngine.skipToPreviousParagraph()
-                }
+            IconButton {
+                anchors.verticalCenter: parent.verticalCenter
+                icon: Icons.skipPrevious
+                tip: "Previous sentence (←) · hold: paragraph (Shift+←)"
+                w: 48; h: 48
+                onClicked: rsvpEngine.skipToPreviousSentence()
+                onHeld: rsvpEngine.skipToPreviousParagraph()
             }
-            Controls.Button {
-                icon.name: rsvpEngine.isPlaying ? "media-playback-pause" : "media-playback-start"
-                icon.color: page._fgColor
-                text: rsvpEngine.isPlaying ? "Pause" : "Play"
+            PlayPauseButton {
+                anchors.verticalCenter: parent.verticalCenter
+                playing: rsvpEngine.isPlaying
+                enabled_: rsvpEngine.chunkCount > 0
+                size: 56
                 onClicked: rsvpEngine.togglePlayPause()
+                Accessible.role: Accessible.Button
+                Accessible.name: playing ? "Pause" : "Play"
             }
-            Controls.ToolButton {
-                icon.name: "media-skip-forward"
-                icon.color: page._fgColor
-                Controls.ToolTip.text: "Next sentence (hold: next paragraph)"
-                Controls.ToolTip.visible: hovered
-                TapHandler {
-                    onTapped: rsvpEngine.skipToNextSentence()
-                    onLongPressed: rsvpEngine.skipToNextParagraph()
+            IconButton {
+                anchors.verticalCenter: parent.verticalCenter
+                icon: Icons.skipNext
+                tip: "Next sentence (→) · hold: paragraph (Shift+→)"
+                w: 48; h: 48
+                onClicked: rsvpEngine.skipToNextSentence()
+                onHeld: rsvpEngine.skipToNextParagraph()
+            }
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 1; height: 32
+                color: page.cs.outlineVariant
+            }
+            // speed stepper: − 300 wpm +
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: stepper.implicitWidth + 8
+                height: 48
+                radius: 24
+                color: page.cs.secondaryContainer
+                Row {
+                    id: stepper
+                    anchors.centerIn: parent
+                    IconButton {
+                        icon: Icons.remove
+                        tip: "Slower (↓)"
+                        fg: page.cs.fgSecondaryContainer
+                        onClicked: page.setWpm(rsvpEngine.wordsPerMinute - 25)
+                    }
+                    Item {
+                        width: 84; height: 40
+                        Column {
+                            anchors.centerIn: parent
+                            Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: rsvpEngine.wordsPerMinute
+                                color: page.cs.fgSecondaryContainer
+                                font.pixelSize: Theme.titleMedium
+                                font.weight: Font.Bold
+                                font.features: { "tnum": 1 }
+                            }
+                            Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: "wpm"
+                                color: page.cs.fgSecondaryContainer
+                                opacity: 0.8
+                                font.pixelSize: Theme.labelSmall
+                            }
+                        }
+                        WheelHandler {
+                            onWheel: (e) => page.setWpm(rsvpEngine.wordsPerMinute + (e.angleDelta.y > 0 ? 10 : -10))
+                        }
+                    }
+                    IconButton {
+                        icon: Icons.add
+                        tip: "Faster (↑)"
+                        fg: page.cs.fgSecondaryContainer
+                        onClicked: page.setWpm(rsvpEngine.wordsPerMinute + 25)
+                    }
                 }
+            }
+            IconButton {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: page.focusMode
+                icon: Icons.fullscreenExit
+                tip: "Leave focus mode (Esc)"
+                w: 48; h: 48
+                onClicked: page.win.setFocusMode(false)
             }
         }
     }

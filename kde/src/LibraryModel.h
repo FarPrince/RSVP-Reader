@@ -49,6 +49,9 @@ public:
      *  kept only as a legacy fallback for rows saved before this existed. */
     Q_INVOKABLE void updateProgress(qint64 id, int chunkIndex, int charOffset);
     Q_INVOKABLE void removeAt(int row);
+    /** Deletes the session with this id (no-op if there is none). The library
+     *  hides a row first and calls this only once its Undo snackbar expires. */
+    Q_INVOKABLE void removeById(qint64 id);
     /** {id, title, sourceUrl, text, lastChunkIndex, chaptersJson,
      *  firstChapterStartWord} for `id`, or an empty map if there is no such
      *  session. Used to resume the last read on launch. */

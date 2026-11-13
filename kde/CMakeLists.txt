@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(rsvpreader VERSION 0.1.8 LANGUAGES CXX C)
+project(rsvpreader VERSION 0.1.9 LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -11,8 +11,8 @@ include(GNUInstallDirs)
 
 # BUILD_QML_UI=OFF builds only the plain-Qt6 core library and its QtTest suite.
 # This is the mode used to build/test this project without Fedora's KDE Frameworks 6
-# packages installed (see README.md) -- the Kirigami/QML desktop shell needs KF6.
-option(BUILD_QML_UI "Build the Kirigami/QML desktop UI (requires KDE Frameworks 6)" ON)
+# packages installed (see README.md) -- the QML desktop shell needs Qt Quick.
+option(BUILD_QML_UI "Build the Material 3 Expressive Qt Quick desktop UI" ON)
 option(BUILD_TESTING_RSVP "Build the QtTest unit test suite for the core library" ON)
 
 find_package(Qt6 6.4 REQUIRED COMPONENTS Core Concurrent Network Sql DBus)
@@ -52,27 +52,55 @@ add_library(rsvpcore STATIC
     src/ScreenInhibitor.cpp
     src/third_party/miniz.h
     src/third_party/miniz.c
+    src/M3Scheme.h
+    src/M3Scheme.cpp
+    src/ThemeBridge.h
+    src/ThemeBridge.cpp
 )
 target_include_directories(rsvpcore PUBLIC src)
+
+# material-color-utilities (Apache-2.0), the subset M3Scheme needs: HCT and the
+# TonalSpot / Vibrant / Expressive dynamic schemes. See its README.md.
+set(MCU_DIR src/third_party/mcu/cpp)
+add_library(mcu STATIC
+    ${MCU_DIR}/cam/cam.cc
+    ${MCU_DIR}/cam/hct.cc
+    ${MCU_DIR}/cam/hct_solver.cc
+    ${MCU_DIR}/cam/viewing_conditions.cc
+    ${MCU_DIR}/contrast/contrast.cc
+    ${MCU_DIR}/dislike/dislike.cc
+    ${MCU_DIR}/dynamiccolor/dynamic_color.cc
+    ${MCU_DIR}/dynamiccolor/dynamic_scheme.cc
+    ${MCU_DIR}/dynamiccolor/material_dynamic_colors.cc
+    ${MCU_DIR}/palettes/tones.cc
+    ${MCU_DIR}/scheme/scheme_expressive.cc
+    ${MCU_DIR}/scheme/scheme_tonal_spot.cc
+    ${MCU_DIR}/scheme/scheme_vibrant.cc
+    ${MCU_DIR}/utils/utils.cc
+)
+target_include_directories(mcu PUBLIC src/third_party/mcu)
+target_compile_options(mcu PRIVATE -w)
+set_target_properties(mcu PROPERTIES POSITION_INDEPENDENT_CODE ON AUTOMOC OFF)
+target_link_libraries(rsvpcore PRIVATE mcu)
 target_link_libraries(rsvpcore PUBLIC Qt6::Core Qt6::Concurrent Qt6::Network Qt6::Sql Qt6::DBus)
 
 # Vendored third-party C: don't hold it to this project's warning flags.
 set_source_files_properties(src/third_party/miniz.c PROPERTIES COMPILE_OPTIONS "-w")
 
+# Dev tool, not installed: regenerates the Android app's preset colour schemes
+# from the same code (see tools/android-schemes.cpp).
+add_executable(android-schemes EXCLUDE_FROM_ALL tools/android-schemes.cpp)
+target_link_libraries(android-schemes PRIVATE rsvpcore)
+
 # ---------------------------------------------------------------------------
-# Kirigami/QML desktop shell -- needs KDE Frameworks 6, see README.md for the
-# Fedora `dnf install` list. Not buildable in every environment (e.g. this
-# repo's own sandbox verification only ever exercises BUILD_QML_UI=OFF).
+# Material 3 Expressive desktop shell: plain Qt Quick (no Kirigami) with the
+# M3E component module in qml/M3E, adapted from
+# github.com/FarPrince/material-3-expressive-qt. Needs Qt Quick, Quick
+# Controls, Shapes and Dialogs, Qt 6.9 or newer (Fedora: qt6-qtdeclarative-devel).
 # ---------------------------------------------------------------------------
 if(BUILD_QML_UI)
-    # ECM ships FindKF6.cmake (the single-call `find_package(KF6 COMPONENTS ...)`
-    # wrapper); Fedora only installs the per-framework KF6*Config.cmake files, so
-    # ECM's module path has to be on CMAKE_MODULE_PATH before KF6 can be found.
-    find_package(ECM REQUIRED NO_MODULE)
-    list(APPEND CMAKE_MODULE_PATH ${ECM_MODULE_PATH})
-
-    find_package(Qt6 REQUIRED COMPONENTS Widgets Qml Quick)
-    find_package(KF6 REQUIRED COMPONENTS Kirigami)
+    # 6.9: RectangularShadow (elevation) and per-corner Rectangle radii.
+    find_package(Qt6 6.9 REQUIRED COMPONENTS Widgets Qml Quick QuickControls2)
 
     # QTP0001 NEW: put the compiled-in QML module under qrc:/qt/qml/<URI>, which
     # is on QML's default import path. With the OLD default (implied by
@@ -80,6 +108,7 @@ if(BUILD_QML_UI)
     # found only via the build-tree qmldir that CMake writes to disk, so an
     # *installed* binary can't resolve `loadFromModule(...)` and exits -1.
     qt_policy(SET QTP0001 NEW)
+    qt_policy(SET QTP0004 NEW)
 
     add_library(rsvptray STATIC src/TrayIcon.h src/TrayIcon.cpp)
     target_link_libraries(rsvptray PUBLIC Qt6::Widgets rsvpcore)
@@ -106,7 +135,7 @@ if(BUILD_QML_UI)
         Qt6::Widgets
         Qt6::Qml
         Qt6::Quick
-        KF6::Kirigami
+        Qt6::QuickControls2
     )
 
     # -----------------------------------------------------------------------
@@ -144,6 +173,46 @@ if(BUILD_QML_UI)
                 DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/rsvp-reader)
     endif()
 
+    # The M3E component module (tokens, scheme, buttons, sliders, ...). Its
+    # own QML module so the app imports it as `import M3E`, like the guideline.
+    set_source_files_properties(qml/M3E/Theme.qml qml/M3E/Icons.qml
+        PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+    qt_add_qml_module(m3e
+        URI M3E
+        VERSION 1.0
+        STATIC
+        RESOURCE_PREFIX /qt/qml
+        OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/M3E
+        QML_FILES
+            qml/M3E/Theme.qml
+            qml/M3E/Icons.qml
+            qml/M3E/Scheme.qml
+            qml/M3E/StateLayer.qml
+            qml/M3E/Icon.qml
+            qml/M3E/PillButton.qml
+            qml/M3E/IconButton.qml
+            qml/M3E/ConnectedButtonGroup.qml
+            qml/M3E/PlayPauseButton.qml
+            qml/M3E/MSwitch.qml
+            qml/M3E/MSlider.qml
+            qml/M3E/WavySlider.qml
+            qml/M3E/FadeThrough.qml
+            qml/M3E/Card.qml
+            qml/M3E/Chip.qml
+            qml/M3E/Snackbar.qml
+            qml/M3E/NavRail.qml
+            qml/M3E/FloatingToolbar.qml
+            qml/M3E/ListGroup.qml
+            qml/M3E/ListRow.qml
+            qml/M3E/MDialog.qml
+            qml/M3E/MTextField.qml
+            qml/M3E/MScrollBar.qml
+            qml/M3E/WheelScroll.qml
+            qml/M3E/MMenu.qml
+        RESOURCES
+            qml/M3E/fonts/MaterialIconsRound-Regular.otf
+    )
+
     qt_add_qml_module(rsvp-reader
         URI io.github.farprince.rsvpreader
         VERSION 1.0
@@ -154,10 +223,12 @@ if(BUILD_QML_UI)
             qml/SettingsPage.qml
             qml/WordDisplay.qml
             qml/FocusFrame.qml
-            qml/ThemePalette.qml
             qml/DocumentView.qml
-            qml/ChapterDrawer.qml
+            qml/ContentsPanel.qml
+            qml/FontPicker.qml
+            qml/Format.js
     )
+    target_link_libraries(rsvp-reader PRIVATE m3eplugin)
 
     install(TARGETS rsvp-reader DESTINATION ${CMAKE_INSTALL_BINDIR})
     install(FILES packaging/io.github.farprince.rsvpreader.desktop
@@ -178,8 +249,8 @@ if(BUILD_QML_UI)
     set(CPACK_RPM_PACKAGE_DESCRIPTION
 "RSVP Reader flashes text one chunk at a time at a speed you control, with ORP
 pivot-letter highlighting, pause tuning, a SQLite reading library, and heuristic
-article extraction from a URL. Native C++/Qt6/Kirigami; themes follow your Plasma
-color scheme.")
+article extraction from a URL. Native C++/Qt6 Quick in Material 3 Expressive;
+colours follow your Plasma accent and light/dark setting.")
     set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/FarPrince/RSVP-Reader")
     set(CPACK_PACKAGING_INSTALL_PREFIX "/usr")
     set(CPACK_GENERATOR "RPM")
@@ -187,7 +258,7 @@ color scheme.")
     set(CPACK_RPM_PACKAGE_LICENSE "MIT")
     set(CPACK_RPM_PACKAGE_GROUP "Applications/Text")
     set(CPACK_RPM_PACKAGE_AUTOREQPROV YES)
-    set(CPACK_RPM_PACKAGE_REQUIRES "qt6-qtbase >= 6.4, qt6-qtdeclarative, kf6-kirigami")
+    set(CPACK_RPM_PACKAGE_REQUIRES "qt6-qtbase >= 6.9, qt6-qtdeclarative >= 6.9")
     include(CPack)
 endif()
 
@@ -213,6 +284,7 @@ if(BUILD_TESTING_RSVP)
         LibraryModelTest
         ScreenInhibitorTest
         SettingsStoreTest
+        ThemeBridgeTest
     )
         add_executable(${test_name} tests/${test_name}.cpp)
         target_link_libraries(${test_name} PRIVATE rsvpcore Qt6::Test)

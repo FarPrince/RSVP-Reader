@@ -217,6 +217,16 @@ void LibraryModel::removeAt(int row)
     endRemoveRows();
 }
 
+void LibraryModel::removeById(qint64 id)
+{
+    for (int i = 0; i < m_sessions.size(); ++i) {
+        if (m_sessions.at(i).id == id) {
+            removeAt(i);
+            return;
+        }
+    }
+}
+
 QVariantMap LibraryModel::sessionById(qint64 id) const
 {
     for (const auto &session : m_sessions) {

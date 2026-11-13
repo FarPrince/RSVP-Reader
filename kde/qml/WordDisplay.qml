@@ -1,5 +1,5 @@
 import QtQuick
-import org.kde.kirigami as Kirigami
+import M3E
 
 // The single flashed word/chunk, with one letter -- the ORP pivot, or the first
 // letter -- held at a fixed on-screen column (pivotColumnX) so the eye never
@@ -25,9 +25,9 @@ Item {
     property real wordCenterY: height / 2
     // dimmed sentence remainder shown after the word.
     property string trailingText: ""
-    // Colours (themed by the reader; default to the Kirigami palette).
-    property color textColor: Kirigami.Theme.textColor
-    property color highlightColor: Kirigami.Theme.highlightColor
+    // Colours: on-surface text, the pivot letter in the scheme's primary.
+    property color textColor: Theme.scheme.fgSurface
+    property color highlightColor: Theme.scheme.primary
 
     implicitWidth: label.implicitWidth
     implicitHeight: label.implicitHeight
@@ -93,7 +93,7 @@ Item {
     Text {
         id: trailing
         anchors.left: label.right
-        anchors.leftMargin: Kirigami.Units.smallSpacing
+        anchors.leftMargin: Math.round(root.fontSizePx * 0.25)
         anchors.baseline: label.baseline
         visible: text.length > 0
         text: root.trailingText

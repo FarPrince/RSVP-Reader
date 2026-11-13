@@ -1,8 +1,12 @@
 # RSVP Reader — Fedora KDE (Plasma)
 
-A native C++/Qt6/Kirigami RSVP (speed-reading) app. It gets Breeze/Plasma
-theming for free by using real Kirigami widgets and colors — there's no
-custom theme code to keep in sync with Plasma.
+A native C++/Qt6 Quick RSVP (speed-reading) app in **Material 3
+Expressive**, built on an adapted copy of
+[material-3-expressive-qt](https://github.com/FarPrince/material-3-expressive-qt)'s
+`M3E` component module (`qml/M3E/`). It stays a Plasma citizen: colours are
+generated from your Plasma accent (settings portal, else `kdeglobals`), it
+follows Plasma's light/dark setting and animation speed, and it uses your
+desktop font, the portal file dialog, the tray and notifications.
 
 ## Features
 
@@ -21,9 +25,14 @@ custom theme code to keep in sync with Plasma.
   (hold) instead of a single chunk — much faster to skim with.
 - **Focus mode** — a distraction-free fullscreen single-column view
   (toggle from the reader; exits back to the previous window state).
-- Theme options — **System / Light / Dark / Black (OLED)** applied to the
-  reading surfaces — plus an independent accent colour, on top of the
-  Breeze/Plasma chrome you get for free from Kirigami.
+- Theme options — **System / Light / Dark / Black (OLED)** — and either
+  the Plasma accent or one of nine preset accents; the whole UI is a
+  Material 3 Expressive scheme built from that one colour (vendored
+  material-color-utilities, `src/M3Scheme.*`, `src/ThemeBridge.*`).
+- Navigation rail (open-file FAB, Library, Reading, Settings); a library of
+  cards with a "Continue reading" hero, filter chips and Undo on delete; a
+  reader with Flash/Page views, a Contents side panel, a floating toolbar
+  and a wavy progress bar with chapter ticks you can drag to seek.
 - Reader font picker over every installed family (`Qt.fontFamilies()`),
   with size — Settings shows a **live preview** of the flashed word as
   these and the pivot/vertical controls change, and a **"Reset to
@@ -60,8 +69,8 @@ custom theme code to keep in sync with Plasma.
 ## Building on Fedora
 
 ```
-sudo dnf install cmake extra-cmake-modules gcc-c++ golang \
-  qt6-qtbase-devel qt6-qtdeclarative-devel kf6-kirigami-devel
+sudo dnf install cmake gcc-c++ golang \
+  qt6-qtbase-devel qt6-qtdeclarative-devel   # Qt 6.9 or newer
 
 cmake -B build
 cmake --build build -j$(nproc)
@@ -124,16 +133,10 @@ ctest --test-dir build --output-on-failure
 `ScreenInhibitor` test suite (11 QtTest executables) passes with
 `-Wall -Wextra` and no warnings. `DocumentExtractorTest` builds EPUB/DOCX fixtures in memory with
 miniz's ZIP writer and asserts title, spine order, tab/`<br>` handling, and
-clean failure on non-zip / missing-part input. The Kirigami/QML desktop
-shell (`src/main.cpp`, `src/DocumentLoader.*`, everything
-under `qml/`) is written against the current KF6 Kirigami QML API but has
-**not** been build- or run-verified anywhere in this repo's own tooling —
-this sandbox's Ubuntu base only has KF5's Kirigami2 available via apt, not
-KF6, and there's no real Plasma session to check the visuals against
-either. Build and run it on an actual Fedora KDE machine (per the section
-above) before relying on it; if something in `qml/` doesn't compile against
-your KF6 version, the C++ side (`src/*.cpp`) is the verified, trustworthy
-part to debug from.
+clean failure on non-zip / missing-part input. The QML shell is checked
+off-screen with `QT_QPA_PLATFORM=offscreen` and `RSVP_TEST_STEPS` (see
+`main.cpp`) against scratch `XDG_CONFIG_HOME`/`XDG_DATA_HOME` dirs, which
+drives pages and grabs screenshots without touching a real desktop.
 
 ## Project layout
 
@@ -147,13 +150,20 @@ part to debug from.
   entry point that classifies raw input — URL, file, or text — and routes it.
 - `src/third_party/` — vendored [miniz](https://github.com/richgel999/miniz)
   (single-file ZIP reader/writer, MIT), used only by `DocumentExtractor`.
-- `qml/` — Kirigami UI: `Main.qml` (window + navigation + drop handling +
-  theme override + resume/keep-awake), `LibraryPage.qml` (+ "Open file…"
-  dialog), `ReaderPage.qml`, `SettingsPage.qml`, `WordDisplay.qml`
-  (fixed-pivot `TextMetrics` layout), `FocusFrame.qml` (guide rules + tick
-  + progress bar), `ThemePalette.qml` (the four reader palettes),
-  `DocumentView.qml` (scrollable normal view + search), `ChapterDrawer.qml`
-  (two-level table of contents).
+- `qml/` — Material 3 Expressive UI: `Main.qml` (window, nav rail, page
+  fade-through, scheme binding, snackbar, drop handling, resume/keep-awake,
+  the `RSVP_TEST_STEPS` driver hook), `LibraryPage.qml`, `ReaderPage.qml`,
+  `DocumentView.qml` (Page view + find), `ContentsPanel.qml` (two-level
+  table of contents), `SettingsPage.qml`, `FontPicker.qml`,
+  `WordDisplay.qml` (fixed-pivot `TextMetrics` layout), `FocusFrame.qml`,
+  `Format.js`.
+- `qml/M3E/` — the component module (tokens, scheme, buttons, sliders,
+  switch, chips, nav rail, floating toolbar, connected lists, dialog,
+  snackbar) plus the bundled Material Icons Round font; see its README for
+  what changed from the guideline copy.
+- `src/third_party/mcu/` — the subset of Google's material-color-utilities
+  (Apache-2.0) that builds the schemes. `tools/android-schemes.cpp`
+  regenerates the Android app's preset schemes from the same code.
 - `src/Chapter.h`, `src/ScreenInhibitor.*` — chapter model + JSON
   round-trip (D), and the D-Bus screensaver inhibitor (B), both in the
   KF6-free core.

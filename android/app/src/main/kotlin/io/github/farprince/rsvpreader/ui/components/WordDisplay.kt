@@ -91,7 +91,7 @@ fun WordDisplay(
                 .offset { IntOffset(offsetX, 0) },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(text = annotated, style = style, softWrap = false, maxLines = 1)
+            Text(text = annotated, style = style, color = MaterialTheme.colorScheme.onSurface, softWrap = false, maxLines = 1)
             if (trailingText.isNotEmpty()) {
                 Text(
                     text = trailingText,
