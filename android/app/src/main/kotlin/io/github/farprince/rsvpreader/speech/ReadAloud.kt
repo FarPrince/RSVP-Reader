@@ -115,7 +115,13 @@ class ReadAloud(
 
     private val listener = object : UtteranceProgressListener() {
         override fun onStart(utteranceId: String) {
-            main.post { if (isCurrent(utteranceId)) enqueueNext(TextToSpeech.QUEUE_ADD) }
+            main.post {
+                if (!isCurrent(utteranceId)) return@post
+                // Not every TTS engine reports word ranges; this keeps the display (and the saved position)
+                // moving at least segment by segment on one that doesn't.
+                segments[utteranceId]?.let { onWord(it.first) }
+                enqueueNext(TextToSpeech.QUEUE_ADD)
+            }
         }
 
         override fun onRangeStart(utteranceId: String, start: Int, end: Int, frame: Int) {

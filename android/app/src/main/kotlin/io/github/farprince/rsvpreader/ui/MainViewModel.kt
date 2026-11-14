@@ -111,6 +111,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _navigateToReader = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val navigateToReader = _navigateToReader.asSharedFlow()
 
+    /** Library id of the open session after it was removed from the library (0 = none), for Undo. */
+    private var detachedSessionId = 0L
+
     // ── read aloud ──
     private var readAloud: ReadAloud? = null
     /** Incremental char offset -> word index for the spoken word (see [onSpokenWord]). */
@@ -226,6 +229,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             firstChapterStartWord = firstChapterStartWord,
         )
         activeSession = session
+        detachedSessionId = 0L
         lastPersistedIndex = -1
         val chunks = RsvpTokenizer.tokenize(session.text, settings.value)
         engine.updateChunks(chunks, preservePosition = false)
@@ -244,6 +248,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun openSession(session: ReadingSession) {
         pause()
         activeSession = session
+        detachedSessionId = 0L
         val chunks = RsvpTokenizer.tokenize(session.text, settings.value)
         engine.updateChunks(chunks, preservePosition = false)
         engine.setDocument(session.text, chaptersFromJson(session.chaptersJson))
@@ -254,23 +259,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _navigateToReader.tryEmit(Unit)
     }
 
-    fun deleteSession(session: ReadingSession) {
-        viewModelScope.launch { libraryRepository.delete(session) }
-    }
+    fun deleteSession(session: ReadingSession) = deleteSessions(listOf(session))
 
+    /**
+     * Removes [sessions]. If one is open in the reader, the reader stops writing progress to it (the row is gone)
+     * but keeps its place in memory, so an Undo can put the row back at wherever the reader got to.
+     */
     fun deleteSessions(sessions: List<ReadingSession>) {
+        val active = activeSession
+        if (active != null && active.id != 0L && sessions.any { it.id == active.id }) {
+            pause()
+            detachedSessionId = active.id
+            activeSession = active.copy(id = 0L)
+            _uiState.value = _uiState.value.copy(sessionId = 0L)
+        }
         viewModelScope.launch { sessions.forEach { libraryRepository.delete(it) } }
     }
 
     fun restoreSessions(sessions: List<ReadingSession>) {
-        viewModelScope.launch { sessions.forEach { libraryRepository.save(it) } }
+        viewModelScope.launch {
+            sessions.forEach { libraryRepository.save(it) }
+            val detached = detachedSessionId
+            val active = activeSession
+            if (detached != 0L && active != null && active.id == 0L && sessions.any { it.id == detached }) {
+                activeSession = active.copy(id = detached)
+                detachedSessionId = 0L
+                _uiState.value = _uiState.value.copy(sessionId = detached)
+                lastPersistedIndex = -1
+                persistProgress() // the reader may have moved on since the delete
+            }
+        }
     }
 
     /** Re-inserts a just-deleted [session] at its original id -- backs the Library
      *  screen's swipe-to-delete "Undo" snackbar action. */
-    fun restoreSession(session: ReadingSession) {
-        viewModelScope.launch { libraryRepository.save(session) }
-    }
+    fun restoreSession(session: ReadingSession) = restoreSessions(listOf(session))
 
     fun play() {
         engine.play()
@@ -349,7 +372,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun restart() {
         engine.restart()
         tickerJob?.cancel()
+        readAloud?.stop()
         publishState()
+        persistProgress()
     }
 
     fun skipToNextSentence() {

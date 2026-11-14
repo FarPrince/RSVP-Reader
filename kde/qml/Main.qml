@@ -206,6 +206,11 @@ ApplicationWindow {
             screenInhibitor.release()
             root.saveProgress()
         }
+        // A move while paused (seek, skip, chapter jump) is saved too. pause() only signals a real play -> pause,
+        // so this is the only save for those. callLater coalesces a load + seek into one save at the final spot.
+        function onChunkChanged() {
+            if (!rsvpEngine.isPlaying) Qt.callLater(root.saveProgress)
+        }
     }
     Connections {
         target: articleFetcher
