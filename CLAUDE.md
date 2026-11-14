@@ -19,8 +19,8 @@ those first.
 
 ## Current status
 
-**Material 3 Expressive UI rebuild, both apps (Nov 2026) — committed as
-`0.1.9` on branch `m3e-rebuild`, not merged or released.** Asked for by the user ("rebuild the UX for both apps in M3
+**Material 3 Expressive UI rebuild, both apps (Nov 2026) — released as
+`v0.1.9` (APK + RPM attached), merged to `main`.** Asked for by the user ("rebuild the UX for both apps in M3
 Expressive, guideline material-3-expressive-qt, mockup first"); mockup
 approved, then both UIs rewritten. Engine/model logic is unchanged apart
 from the small additions noted.
@@ -84,6 +84,17 @@ Same round: `ExpressiveIconButton`'s ripple came from a `combinedClickable`
 outside the Surface (which clips only its content), so the hover/press
 highlight was a square; it is now clipped to the button's morphing shape.
 KDE's `IconButton` was already right (StateLayer takes the parent radius).
+
+**`v0.1.9` code review (Nov 2026):** a high-effort `/code-review` of
+the branch found four bugs, all fixed before release. (1) KDE: since
+`pause()` stopped emitting when already paused, a seek/skip/chapter jump
+while paused was never saved; Main.qml now also saves on `chunkChanged`
+when not playing (`Qt.callLater`, so load + seek saves once), checked
+off-screen (row at word 300 after a paused seek; 0 without the fix).
+(2) Android: Restart didn't stop read-aloud speech. (3) Android: read
+aloud now also jumps to each segment's start, for TTS engines without
+`onRangeStart`. (4) Android: removing the session open in the reader
+detaches it, and Undo reattaches it and saves where the reader got to.
 
 **Android: read aloud + library remove/delete → `0.1.9` (Nov 2026) —
 build + lint + engine tests only, NOT run on a device.**
