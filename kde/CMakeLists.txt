@@ -212,6 +212,9 @@ if(BUILD_QML_UI)
         RESOURCES
             qml/M3E/fonts/MaterialIconsRound-Regular.otf
     )
+    # AOT-compiled QML references private Qt symbols, which makes RPM require
+    # Qt_X.Y_PRIVATE_API and blocks every Qt minor upgrade. Bytecode only avoids that.
+    set_target_properties(m3e PROPERTIES QT_QMLCACHEGEN_ARGUMENTS "--only-bytecode")
 
     qt_add_qml_module(rsvp-reader
         URI io.github.farprince.rsvpreader
@@ -228,6 +231,9 @@ if(BUILD_QML_UI)
             qml/FontPicker.qml
             qml/Format.js
     )
+    # AOT-compiled QML references private Qt symbols, which makes RPM require
+    # Qt_X.Y_PRIVATE_API and blocks every Qt minor upgrade. Bytecode only avoids that.
+    set_target_properties(rsvp-reader PROPERTIES QT_QMLCACHEGEN_ARGUMENTS "--only-bytecode")
     target_link_libraries(rsvp-reader PRIVATE m3eplugin)
 
     install(TARGETS rsvp-reader DESTINATION ${CMAKE_INSTALL_BINDIR})
