@@ -50,6 +50,29 @@ private slots:
         QVERIFY(!text.contains(QStringLiteral("skip this nav text")));
     }
 
+    void oversizedResponseIsRefused()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("big.html"));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(QByteArray(4096, 'a'));
+        file.close();
+
+        ArticleFetcher fetcher;
+        fetcher.setUseExternalReadability(false);
+        fetcher.setMaxResponseBytes(1024);
+
+        QSignalSpy succeededSpy(&fetcher, &ArticleFetcher::succeeded);
+        QSignalSpy failedSpy(&fetcher, &ArticleFetcher::failed);
+        fetcher.fetch(QUrl::fromLocalFile(path));
+
+        QVERIFY(failedSpy.wait(5000));
+        QCOMPARE(succeededSpy.count(), 0);
+        QVERIFY(failedSpy.at(0).at(0).toString().contains(QStringLiteral("too large")));
+    }
+
     void fetchMissingLocalFileEmitsFailed()
     {
         ArticleFetcher fetcher;

@@ -49,6 +49,24 @@ class DocumentExtractorTest {
     """.trimIndent()
 
     @Test
+    fun `rejects a zip entry over the size limit`() {
+        val docx = zip("word/document.xml" to "a".repeat(5000))
+        val error = assertThrows<IllegalArgumentException> {
+            DocumentExtractor.extractDocx(ByteArrayInputStream(docx), maxEntryBytes = 1000)
+        }
+        assertTrue(error.message!!.contains("too large"))
+    }
+
+    @Test
+    fun `rejects a zip over the total size limit`() {
+        val epub = zip("a" to "a".repeat(800), "b" to "b".repeat(800))
+        val error = assertThrows<IllegalArgumentException> {
+            DocumentExtractor.extractEpub(ByteArrayInputStream(epub), maxEntryBytes = 1000, maxTotalBytes = 1500)
+        }
+        assertTrue(error.message!!.contains("too large"))
+    }
+
+    @Test
     fun `extracts epub title and body in spine order`() {
         val epub = zip(
             "mimetype" to "application/epub+zip",

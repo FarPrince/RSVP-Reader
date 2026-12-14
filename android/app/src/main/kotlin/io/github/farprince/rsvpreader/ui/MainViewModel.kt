@@ -9,6 +9,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.farprince.rsvpreader.RsvpReaderApp
 import io.github.farprince.rsvpreader.speech.ReadAloud
+import io.github.farprince.rsvpreader.engine.InputLimits
+import io.github.farprince.rsvpreader.engine.readBytesLimited
 import io.github.farprince.rsvpreader.engine.ArticleExtractor
 import io.github.farprince.rsvpreader.engine.Chapter
 import io.github.farprince.rsvpreader.engine.DocumentExtractor
@@ -184,7 +186,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun readText(resolver: ContentResolver, uri: Uri): String =
         resolver.openInputStream(uri).use {
-            checkNotNull(it) { "Could not open $uri" }.bufferedReader().readText()
+            checkNotNull(it) { "Could not open $uri" }
+                .readBytesLimited(InputLimits.MAX_TEXT_BYTES, "That file is too large to open.")
+                .toString(Charsets.UTF_8)
         }
 
     private fun queryDisplayName(resolver: ContentResolver, uri: Uri): String? {

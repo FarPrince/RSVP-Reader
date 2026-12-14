@@ -21,6 +21,12 @@
  */
 namespace DocumentExtractor {
 
+/** Caps on the unpacked size of an archive, so a zip bomb is refused instead of extracted. */
+struct ZipLimits {
+    quint64 maxEntryBytes = 50ULL * 1024 * 1024;
+    quint64 maxTotalBytes = 200ULL * 1024 * 1024;
+};
+
 /**
  * Extract an EPUB's readable text.
  *
@@ -35,7 +41,9 @@ namespace DocumentExtractor {
 std::optional<ExtractedArticle> extractEpub(const QByteArray &bytes,
                                             QString *error = nullptr,
                                             QVector<Chapter> *chapters = nullptr,
-                                            int *firstRealChapterStartWord = nullptr);
-std::optional<ExtractedArticle> extractDocx(const QByteArray &bytes, QString *error = nullptr);
+                                            int *firstRealChapterStartWord = nullptr,
+                                            const ZipLimits &limits = {});
+std::optional<ExtractedArticle> extractDocx(const QByteArray &bytes, QString *error = nullptr,
+                                            const ZipLimits &limits = {});
 
 } // namespace DocumentExtractor

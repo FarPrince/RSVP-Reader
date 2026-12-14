@@ -38,6 +38,26 @@ public:
 
     bool ok() const { return m_ok; }
 
+    /** True when every entry's declared unpacked size, and their sum, are
+     *  within `limits`. miniz never writes past the declared size. */
+    bool fits(const DocumentExtractor::ZipLimits &limits)
+    {
+        quint64 total = 0;
+        const mz_uint count = mz_zip_reader_get_num_files(&m_zip);
+        for (mz_uint i = 0; i < count; ++i) {
+            mz_zip_archive_file_stat stat;
+            if (!mz_zip_reader_file_stat(&m_zip, i, &stat)) {
+                return false;
+            }
+            const quint64 size = stat.m_uncomp_size;
+            if (size > limits.maxEntryBytes || size > limits.maxTotalBytes - total) {
+                return false;
+            }
+            total += size;
+        }
+        return true;
+    }
+
     /** Returns the decompressed bytes of `name`, or an empty QByteArray if the
      *  entry is missing (a genuinely empty entry also yields an empty array,
      *  which callers treat the same way -- "nothing usable here"). */
@@ -376,7 +396,8 @@ namespace DocumentExtractor {
 
 std::optional<ExtractedArticle> extractEpub(const QByteArray &bytes, QString *error,
                                             QVector<Chapter> *chapters,
-                                            int *firstRealChapterStartWord)
+                                            int *firstRealChapterStartWord,
+                                            const ZipLimits &limits)
 {
     if (chapters) {
         chapters->clear();
@@ -388,6 +409,9 @@ std::optional<ExtractedArticle> extractEpub(const QByteArray &bytes, QString *er
     ZipReader zip(bytes);
     if (!zip.ok()) {
         return failWith(error, QStringLiteral("Not a valid ZIP/EPUB archive."));
+    }
+    if (!zip.fits(limits)) {
+        return failWith(error, QStringLiteral("This EPUB is too large to open once unpacked."));
     }
 
     const QByteArray container = zip.read(QStringLiteral("META-INF/container.xml"));
@@ -463,6 +487,9 @@ std::optional<ExtractedArticle> extractEpub(const QByteArray &bytes, QString *er
         }
 
         const QString entryPath = archivePath(opfDir, href);
+        if (fileStartWord.contains(entryPath)) {
+            continue; // a repeated spine entry would multiply the text
+        }
         QByteArray chapterBytes = zip.read(entryPath);
         if (chapterBytes.isEmpty()) {
             chapterBytes = zip.read(href); // last-ditch: href as-is
@@ -568,11 +595,15 @@ std::optional<ExtractedArticle> extractEpub(const QByteArray &bytes, QString *er
     return ExtractedArticle{package.title, text};
 }
 
-std::optional<ExtractedArticle> extractDocx(const QByteArray &bytes, QString *error)
+std::optional<ExtractedArticle> extractDocx(const QByteArray &bytes, QString *error,
+                                            const ZipLimits &limits)
 {
     ZipReader zip(bytes);
     if (!zip.ok()) {
         return failWith(error, QStringLiteral("Not a valid ZIP/DOCX archive."));
+    }
+    if (!zip.fits(limits)) {
+        return failWith(error, QStringLiteral("This DOCX is too large to open once unpacked."));
     }
 
     const QByteArray documentXml = zip.read(QStringLiteral("word/document.xml"));

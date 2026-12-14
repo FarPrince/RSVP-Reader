@@ -71,11 +71,17 @@ void DocumentLoader::openLocalFile(const QString &path)
         emit failed(tr("Could not open %1: %2").arg(path, file.errorString()));
         return;
     }
-    const QByteArray bytes = file.readAll();
-    file.close();
-
     const QFileInfo info(path);
     const QString suffix = info.suffix().toLower();
+    const bool archive = suffix == QLatin1String("epub") || suffix == QLatin1String("docx");
+    const qint64 maxBytes = (archive ? 200 : 20) * 1024 * 1024;
+    const QByteArray bytes = file.read(maxBytes + 1);
+    file.close();
+    if (bytes.size() > maxBytes) {
+        emit failed(tr("%1 is too large to open.").arg(info.fileName()));
+        return;
+    }
+
     const QString fallbackTitle = info.completeBaseName();
     const QUrl sourceUrl = QUrl::fromLocalFile(path);
 

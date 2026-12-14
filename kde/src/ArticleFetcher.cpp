@@ -1,5 +1,7 @@
 #include "ArticleFetcher.h"
 
+#include <algorithm>
+
 #include <QFutureWatcher>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -23,8 +25,20 @@ void ArticleFetcher::fetch(const QUrl &url)
     request.setTransferTimeout(30000);
 
     QNetworkReply *reply = m_manager.get(request);
+    // Stop an oversized download early; nothing is read before `finished`, so
+    // bytesAvailable() is everything received so far.
+    connect(reply, &QNetworkReply::downloadProgress, this, [this, reply](qint64 received, qint64 total) {
+        if (std::max({received, total, reply->bytesAvailable()}) > m_maxResponseBytes) {
+            reply->setProperty("tooLarge", true);
+            reply->abort();
+        }
+    });
     connect(reply, &QNetworkReply::finished, this, [this, reply, url]() {
         reply->deleteLater();
+        if (reply->property("tooLarge").toBool() || reply->bytesAvailable() > m_maxResponseBytes) {
+            emit failed(tr("That page is too large to open."));
+            return;
+        }
         if (reply->error() != QNetworkReply::NoError) {
             emit failed(reply->errorString());
             return;

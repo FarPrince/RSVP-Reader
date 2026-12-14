@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.farprince.rsvpreader"
         minSdk = 26
         targetSdk = 36
-        versionCode = 14
-        versionName = "0.1.9"
+        versionCode = 15
+        versionName = "0.1.11"
     }
 
     buildFeatures {

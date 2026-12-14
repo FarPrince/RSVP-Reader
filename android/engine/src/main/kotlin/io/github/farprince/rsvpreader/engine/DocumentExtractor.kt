@@ -22,8 +22,12 @@ import java.util.zip.ZipInputStream
  */
 object DocumentExtractor {
 
-    fun extractEpub(input: InputStream): ExtractedArticle {
-        val entries = readZip(input)
+    fun extractEpub(
+        input: InputStream,
+        maxEntryBytes: Long = InputLimits.MAX_ZIP_ENTRY_BYTES,
+        maxTotalBytes: Long = InputLimits.MAX_ZIP_TOTAL_BYTES,
+    ): ExtractedArticle {
+        val entries = readZip(input, maxEntryBytes, maxTotalBytes)
 
         val containerXml = entries["META-INF/container.xml"]
             ?: throw IllegalArgumentException("Not an EPUB: META-INF/container.xml is missing.")
@@ -104,6 +108,7 @@ object DocumentExtractor {
             if (mediaType.isNotEmpty() && !mediaType.contains("html")) continue // images, css, fonts
 
             val entryPath = archivePath(opfDir, href)
+            if (entryPath in fileStartWord) continue // a repeated spine entry would multiply the text
             val chapterBytes = entries[entryPath] ?: entries[href] ?: continue
             val html = chapterBytes.toString(Charsets.UTF_8)
             val anchors = LinkedHashMap<String, Int>()
@@ -175,8 +180,12 @@ object DocumentExtractor {
         )
     }
 
-    fun extractDocx(input: InputStream): ExtractedArticle {
-        val entries = readZip(input)
+    fun extractDocx(
+        input: InputStream,
+        maxEntryBytes: Long = InputLimits.MAX_ZIP_ENTRY_BYTES,
+        maxTotalBytes: Long = InputLimits.MAX_ZIP_TOTAL_BYTES,
+    ): ExtractedArticle {
+        val entries = readZip(input, maxEntryBytes, maxTotalBytes)
 
         val documentXml = entries["word/document.xml"]
             ?: throw IllegalArgumentException("Not a DOCX: word/document.xml is missing.")
@@ -193,19 +202,31 @@ object DocumentExtractor {
 
     // --- ZIP -----------------------------------------------------------------
 
-    private fun readZip(input: InputStream): Map<String, ByteArray> {
+    private class TooLargeException(message: String) : IllegalArgumentException(message)
+
+    private fun readZip(input: InputStream, maxEntryBytes: Long, maxTotalBytes: Long): Map<String, ByteArray> {
         val result = LinkedHashMap<String, ByteArray>()
+        var total = 0L
         try {
             ZipInputStream(input.buffered()).use { zip ->
                 var entry = zip.nextEntry
                 while (entry != null) {
                     if (!entry.isDirectory) {
-                        result[entry.name] = zip.readBytes()
+                        val remaining = maxTotalBytes - total
+                        val bytes = try {
+                            zip.readBytesLimited(minOf(maxEntryBytes, remaining), "too large")
+                        } catch (e: IllegalArgumentException) {
+                            throw TooLargeException("This document is too large to open once unpacked.")
+                        }
+                        total += bytes.size
+                        result[entry.name] = bytes
                     }
                     zip.closeEntry()
                     entry = zip.nextEntry
                 }
             }
+        } catch (e: TooLargeException) {
+            throw e
         } catch (e: Exception) {
             throw IllegalArgumentException("Not a readable ZIP archive: ${e.message}", e)
         }

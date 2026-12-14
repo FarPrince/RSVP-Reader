@@ -171,6 +171,22 @@ private slots:
         QVERIFY(!article.has_value());
         QVERIFY(error.contains(QStringLiteral("document.xml")));
     }
+
+    void oversizedZipEntryIsRejected()
+    {
+        const QByteArray docx = makeZip({{"word/document.xml", QByteArray(5000, 'a')}});
+        QString error;
+        QVERIFY(!DocumentExtractor::extractDocx(docx, &error, {1000, 10000}).has_value());
+        QVERIFY(error.contains(QStringLiteral("too large")));
+    }
+
+    void oversizedZipTotalIsRejected()
+    {
+        const QByteArray epub = makeZip({{"a", QByteArray(800, 'a')}, {"b", QByteArray(800, 'b')}});
+        QString error;
+        QVERIFY(!DocumentExtractor::extractEpub(epub, &error, nullptr, nullptr, {1000, 1500}).has_value());
+        QVERIFY(error.contains(QStringLiteral("too large")));
+    }
 };
 
 QTEST_GUILESS_MAIN(DocumentExtractorTest)

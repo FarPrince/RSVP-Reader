@@ -21,6 +21,11 @@
   </provides>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.1.11" date="2026-12-14">
+      <description>
+        <p>Very large EPUB, DOCX, web page and text inputs are now refused with a message instead of running out of memory.</p>
+      </description>
+    </release>
     <release version="0.1.10" date="2026-12-13">
       <description>
         <p>Packaging fix: the package no longer requires one exact Qt minor version, so Qt upgrades are not blocked.</p>

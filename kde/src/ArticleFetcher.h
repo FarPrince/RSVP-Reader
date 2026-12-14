@@ -22,6 +22,9 @@ public:
      *  ArticleExtractor if that fails. Wired to SettingsStore in main(). */
     void setUseExternalReadability(bool enabled) { m_useExternalReadability = enabled; }
 
+    /** Responses larger than this are refused (20 MB by default). */
+    void setMaxResponseBytes(qint64 bytes) { m_maxResponseBytes = bytes; }
+
 signals:
     void succeeded(const QString &title, const QString &text, const QUrl &sourceUrl);
     void failed(const QString &errorMessage);
@@ -29,4 +32,5 @@ signals:
 private:
     QNetworkAccessManager m_manager;
     bool m_useExternalReadability = true;
+    qint64 m_maxResponseBytes = 20 * 1024 * 1024;
 };
