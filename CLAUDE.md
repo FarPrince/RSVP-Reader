@@ -19,6 +19,14 @@ those first.
 
 ## Current status
 
+**Input size limits, both apps -> `v0.1.11` (Dec 2026).** Oversized input
+now fails with a message: zip entries 50 MB / 200 MB total unpacked, web
+pages and text/HTML files 20 MB, EPUB/DOCX files on KDE 200 MB; repeated
+EPUB spine entries are skipped. Verified on the Fedora box: KDE `ctest`
+13/13 + RPM; Android `:engine:test` 77/77, `assembleDebug`, `lintDebug`
+0 errors (scratch Temurin JDK 21). Android not run on a device. (`v0.1.10`
+was a KDE-only Qt packaging fix.)
+
 **Material 3 Expressive UI rebuild, both apps (Nov 2026) — released as
 `v0.1.9` (APK + RPM attached), merged to `main`.** Asked for by the user ("rebuild the UX for both apps in M3
 Expressive, guideline material-3-expressive-qt, mockup first"); mockup
