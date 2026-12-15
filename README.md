@@ -1,13 +1,31 @@
-# RSVP Reader
+<h1 align="center">RSVP Reader</h1>
 
-An RSVP (Rapid Serial Visual Presentation) speed-reading app — in the
-spirit of the Reedy app — for **Android** and **Fedora KDE (Plasma)**.
+<p align="center">
+  <b>A speed-reading app that flashes text one chunk at a time.</b><br>
+  For <b>Android</b> and <b>Fedora KDE (Plasma)</b>. Rapid Serial Visual Presentation, in the spirit of the Reedy app.
+</p>
 
-Both flash text one chunk at a time at a speed you control, with the same
-feature set (speed/chunk-size control, ORP pivot-letter highlighting, pause
-tuning, font/appearance settings, a reading library) and deep OS
-integration for how text gets *into* the app — but they're two independent,
-idiomatically-native codebases, not a shared cross-platform port:
+<p align="center">
+  <img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license">
+  <img src="https://img.shields.io/badge/Android-Compose-3ddc84" alt="Android">
+  <img src="https://img.shields.io/badge/KDE-Qt%206-1d99f3" alt="KDE">
+</p>
+
+<!-- TODO screenshots: docs/images/reader-android.png, library-android.png, reader-kde.png, library-kde.png -->
+
+## Features
+
+- **Speed and chunk size** you control, with an ORP pivot letter held in a fixed column.
+- **Pause tuning** for sentences, commas, paragraphs and long words.
+- **A reading library** that remembers where you stopped and shows your time left.
+- **Read almost anything:** plain text, web articles, `.epub`, `.docx` and `.html` (plus `.txt` and `.md` on KDE). EPUBs get chapter navigation and a scrollable normal view with search.
+- **Themes and fonts:** system, light, dark and black (OLED), accent colours and reading fonts, in Material 3 Expressive.
+- **Focus mode** hides everything but the words.
+- **Two native apps** with the same features: Kotlin and Jetpack Compose on Android, C++20 and Qt 6 Quick on KDE. Details in [`android/README.md`](android/README.md) and [`kde/README.md`](kde/README.md).
+
+> What has and hasn't been run on real hardware is listed under *Verification status* near the bottom.
+
+## Android vs. KDE
 
 | | Android | Fedora KDE |
 |---|---|---|
@@ -18,12 +36,10 @@ idiomatically-native codebases, not a shared cross-platform port:
 | Styling | Material 3 Expressive, Material You dynamic color or a preset accent | Material 3 Expressive, colours built from the Plasma accent (or a preset), Plasma light/dark and animation speed |
 | Details | [`android/README.md`](android/README.md) | [`kde/README.md`](kde/README.md) |
 
-EPUB and DOCX are both ZIP-of-XML, so ingestion is "unzip, walk the XML,
-emit blank-line-separated paragraphs" — Android uses `java.util.zip` +
-jsoup, KDE uses a vendored [miniz](https://github.com/richgel999/miniz) +
-`QXmlStreamReader`. Neither adds a heavyweight ebook library.
+EPUB and DOCX are both ZIP-of-XML, so ingestion is "unzip, walk the XML, emit blank-line-separated paragraphs". Android uses `java.util.zip` and jsoup, KDE uses a vendored [miniz](https://github.com/richgel999/miniz) and `QXmlStreamReader`. Neither adds a heavyweight ebook library.
 
-## Why two separate codebases
+<details>
+<summary><h2>Why two separate codebases</h2></summary>
 
 The KDE app could have been a Kotlin/Compose-Multiplatform port sharing
 code with Android, at the cost of only approximating Plasma's look. Native
@@ -40,7 +56,10 @@ and bundles the `go-readability` CLI at build time (Go toolchain required)
 and shells out to it, keeping its hand-rolled C++ heuristic as the
 fallback.
 
-## Verification status (read this before assuming it works)
+</details>
+
+<details>
+<summary><h2>Verification status (read this before assuming it works)</h2></summary>
 
 This was built inside a sandboxed Ubuntu container with no Android SDK, no
 KDE Frameworks 6, and network access that blocked Google's Maven repo
@@ -82,6 +101,8 @@ the app; `kf6-kirigami-devel` and friends on real Fedora for the desktop
 shell). **[`CLAUDE.md`](CLAUDE.md)** has the concrete step-by-step for
 finishing that verification and cutting a release (APK + RPM) from a
 machine that actually has that tooling.
+
+</details>
 
 ## License
 
