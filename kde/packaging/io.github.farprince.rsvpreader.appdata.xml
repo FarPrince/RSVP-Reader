@@ -2,7 +2,7 @@
 <component type="desktop-application">
   <id>io.github.farprince.rsvpreader</id>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>MIT</project_license>
+  <project_license>GPL-3.0-or-later</project_license>
   <name>RSVP Reader</name>
   <summary>Read text and articles fast with RSVP</summary>
   <description>
