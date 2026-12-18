@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license">
+  <img src="https://img.shields.io/badge/license-GPLv3-blue" alt="GPL-3.0-or-later license">
   <img src="https://img.shields.io/badge/Android-Compose-3ddc84" alt="Android">
   <img src="https://img.shields.io/badge/KDE-Qt%206-1d99f3" alt="KDE">
 </p>
@@ -106,4 +106,4 @@ machine that actually has that tooling.
 
 ## License
 
-MIT — see [`LICENSE`](LICENSE).
+GPL-3.0-or-later, see [`LICENSE`](LICENSE).
