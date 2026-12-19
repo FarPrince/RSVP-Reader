@@ -11,7 +11,15 @@
   <img src="https://img.shields.io/badge/KDE-Qt%206-1d99f3" alt="KDE">
 </p>
 
-<!-- TODO screenshots: docs/images/reader-android.png, library-android.png, reader-kde.png, library-kde.png -->
+<p align="center">
+  <img src="docs/images/library-kde.png" width="760" alt="The KDE app's Library page, with a Continue reading card and the saved documents as cards">
+</p>
+
+<p align="center">
+  <img src="docs/images/reader-kde.png" width="760" alt="The KDE app's reader, flashing one word at a time with the focus letter highlighted, and the speed and playback controls below">
+</p>
+
+<!-- TODO screenshots: docs/images/reader-android.png and docs/images/library-android.png (need an Android emulator) -->
 
 ## Features
 
